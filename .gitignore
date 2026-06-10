@@ -23,3 +23,7 @@ Thumbs.db
 
 # Claude Code local project data
 .claude/
+
+# Internal build-context / planning docs (not for the public repo)
+context.md
+KEYFORGE_PHASE2.md

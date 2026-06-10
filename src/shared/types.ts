@@ -71,3 +71,140 @@ export interface InstallOutcome {
 export type PythonEnvStrategy = 'global' | 'venv' | 'conda' | 'uv';
 
 export type OpenTarget = 'vscode' | 'terminal' | 'none';
+
+// ---------------------------------------------------------------------------
+// Phase 2 — The Vault
+// ---------------------------------------------------------------------------
+
+/** The five top-level buckets every vault entry belongs to. */
+export type VaultCategory = 'api-keys' | 'urls' | 'ids' | 'config' | 'paths';
+
+/** Confidence in a classification's *type* guess. */
+export type Confidence = 'high' | 'medium' | 'low';
+
+/** A single stored value in the vault. */
+export interface VaultEntry {
+  /** uuid v4. */
+  id: string;
+  category: VaultCategory;
+  /** Named bucket within the category, e.g. 'openai', 'supabase', 'custom'. */
+  type: string;
+  /** User-given label, e.g. 'work', 'prod'. Null when unnamed. */
+  name: string | null;
+  /** Original env var name, e.g. 'OPENAI_API_KEY'. */
+  envVarName: string;
+  /** The actual value. NEVER logged, printed, or put in an error message. */
+  value: string;
+  /** Matched provider id (e.g. 'openai'), or null. */
+  provider: string | null;
+  /** Is this the default entry for its type? */
+  isDefault: boolean;
+  /** Paths / some config — don't auto-inject across machines. */
+  isMachineLocal: boolean;
+  /** ISO 8601. */
+  addedAt: string;
+  /** ISO 8601, or null if never validated. */
+  lastValidated: string | null;
+  /** null = not yet checked. */
+  isValid: boolean | null;
+  /** User-defined free tags. */
+  tags: string[];
+}
+
+/** A custom type the user created (persisted, suggested in future flows). */
+export interface UserDefinedType {
+  id: string;
+  category: VaultCategory;
+  /** Stable id-ish name, e.g. 'my-company-internal'. */
+  name: string;
+  displayName: string;
+  createdAt: string;
+}
+
+/** The decrypted on-disk vault document. */
+export interface VaultFile {
+  version: 2;
+  entries: VaultEntry[];
+  userTypes: UserDefinedType[];
+}
+
+// ---------------------------------------------------------------------------
+// Classification
+// ---------------------------------------------------------------------------
+
+/** Output of the classification engine for a single env var. */
+export interface ClassificationResult {
+  category: VaultCategory;
+  /** Detected provider or generic category name (e.g. 'openai', 'custom'). */
+  type: string;
+  /** Matched provider id (e.g. 'openai'), or null. Mirrors VaultEntry.provider. */
+  provider: string | null;
+  confidence: Confidence;
+  /** Should the value be masked in display? */
+  isSecret: boolean;
+  /** Paths flag — machine-local values aren't injected cross-machine. */
+  isMachineLocal: boolean;
+  /** Human-readable explanation, shown in review screens. */
+  reasoning: string;
+}
+
+/** A ranked type suggestion for the `kf add` type search. */
+export interface RankedType {
+  type: string;
+  displayName: string;
+  category: VaultCategory;
+  isUserDefined: boolean;
+  /** 0–1, higher = better match for the partial input. */
+  score: number;
+}
+
+// ---------------------------------------------------------------------------
+// Matching (kf clone)
+// ---------------------------------------------------------------------------
+
+export type MatchType = 'exact' | 'alias' | 'provider' | null;
+
+/** Result of matching one env var name against the vault. */
+export interface MatchResult {
+  envVarName: string;
+  matched: boolean;
+  /** Null if not matched. The chosen entry (default, else most recent). */
+  entry: VaultEntry | null;
+  matchType: MatchType;
+  /** True when several entries matched and none was marked default. */
+  ambiguous: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Env writing (kf clone)
+// ---------------------------------------------------------------------------
+
+export interface ResolvedEnvVar {
+  name: string;
+  value: string;
+  source: 'vault' | 'user-input' | 'default';
+}
+
+export interface WriteEnvResult {
+  /** Var names written to .env. */
+  written: string[];
+  /** Var names skipped (no value resolved). */
+  skipped: string[];
+  /** Absolute path to the written .env. */
+  envPath: string;
+  /** Was .gitignore created or modified? */
+  gitignoreUpdated: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+export interface ValidationResult {
+  isValid: boolean;
+  /** e.g. '401 Unauthorized', 'Network error'. Null on success. */
+  reason: string | null;
+  latencyMs: number;
+  /** ISO 8601. */
+  checkedAt: string;
+}

@@ -1,7 +1,7 @@
 {
   "name": "keyforge",
-  "version": "0.1.0",
-  "description": "Clone any repo and get it running in seconds. Phase 1 CLI.",
+  "version": "0.2.0",
+  "description": "Clone any repo and get it running in seconds — with an encrypted local vault for your API keys.",
   "type": "module",
   "license": "MIT",
   "author": "Ashish Tembhekar",
@@ -25,13 +25,15 @@
     "build": "tsc",
     "dev": "tsx src/cli/index.ts",
     "start": "node dist/cli/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "@inquirer/prompts": "^7.2.0",
+    "@inquirer/search": "^3.2.2",
     "chalk": "^5.4.1",
     "commander": "^12.1.0",
     "execa": "^9.5.2",

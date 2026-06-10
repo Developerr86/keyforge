@@ -3,6 +3,10 @@
 
 import { Command } from 'commander';
 import { runCloneCommand, type CloneCommandOptions } from './commands/clone.js';
+import { runAddCommand } from './commands/add.js';
+import { runVaultCommand, type VaultCommandOptions } from './commands/vault.js';
+import { runFetchCommand, type FetchCommandOptions } from './commands/fetch.js';
+import { runKeysAdd, runKeysList, runKeysCheck, runKeysRemove } from './commands/keys.js';
 import { ui } from './ui/output.js';
 
 const program = new Command();
@@ -10,7 +14,7 @@ const program = new Command();
 program
   .name('keyforge')
   .description('Clone any repo and get it running in seconds.')
-  .version('0.1.0', '-v, --version');
+  .version('0.2.0', '-v, --version');
 
 // Bare form: `kf <repo-url>` (the primary Phase 1 flow).
 program
@@ -36,6 +40,66 @@ program
   .option('--no-install', 'Detect stacks but skip running install commands')
   .action(async (repoUrl: string, options: CloneCommandOptions) => {
     await runCloneCommand(repoUrl, options);
+  });
+
+// `kf add [type]` — add an entry to the vault. A value is never accepted as an
+// argument; the optional second positional exists only so we can detect and
+// reject a leaked value (see add.ts).
+program
+  .command('add')
+  .description('Add a key, URL, id, config value, or path to your vault')
+  .argument('[type]', 'The type to add (e.g. openai). Never pass the value here.')
+  .argument('[value]', 'Discarded for security — values are entered at a hidden prompt')
+  .action(async (type: string | undefined, value: string | undefined) => {
+    await runAddCommand(type, value);
+  });
+
+// `kf vault [category]` — browse and manage the vault.
+program
+  .command('vault')
+  .description('Browse and manage your vault')
+  .argument('[category]', 'Jump to a category: api-keys | urls | ids | config | paths')
+  .option('--list', 'Print entries non-interactively instead of browsing')
+  .action(async (category: string | undefined, options: VaultCommandOptions) => {
+    await runVaultCommand(category, options);
+  });
+
+// `kf fetch` — scan the current project's env files and import into the vault.
+program
+  .command('fetch')
+  .description("Import an existing project's .env values into your vault")
+  .option('-d, --dir <path>', 'Project directory to scan (defaults to cwd)')
+  .action(async (options: FetchCommandOptions) => {
+    await runFetchCommand(options);
+  });
+
+// `kf keys …` — compatibility aliases over the vault commands.
+const keys = program.command('keys').description('Shortcuts for managing API keys in your vault');
+keys
+  .command('add')
+  .argument('[name]', 'Type to add (e.g. openai). Never pass the value here.')
+  .description('Add an API key (alias for `kf add`)')
+  .action(async (name: string | undefined) => {
+    await runKeysAdd(name);
+  });
+keys
+  .command('list')
+  .description('List stored API keys')
+  .action(async () => {
+    await runKeysList();
+  });
+keys
+  .command('check')
+  .description('Validate stored API keys against their providers')
+  .action(async () => {
+    await runKeysCheck();
+  });
+keys
+  .command('remove')
+  .argument('[name]', 'Env var name to remove (e.g. OPENAI_API_KEY)')
+  .description('Remove a stored API key by env var name')
+  .action(async (name: string | undefined) => {
+    await runKeysRemove(name);
   });
 
 async function main(): Promise<void> {
