@@ -1,0 +1,46 @@
+{
+  "name": "keyforge",
+  "version": "0.1.0",
+  "description": "Clone any repo and get it running in seconds. Phase 1 CLI.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Ashish Tembhekar",
+  "keywords": [
+    "cli",
+    "git",
+    "clone",
+    "setup",
+    "dev-onboarding",
+    "dependencies",
+    "scaffold"
+  ],
+  "bin": {
+    "kf": "dist/cli/index.js",
+    "keyforge": "dist/cli/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli/index.ts",
+    "start": "node dist/cli/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "^7.2.0",
+    "chalk": "^5.4.1",
+    "commander": "^12.1.0",
+    "execa": "^9.5.2",
+    "ora": "^8.1.1",
+    "simple-git": "^3.27.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
