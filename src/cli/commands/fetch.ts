@@ -9,8 +9,10 @@ import { readProjectEnvFiles, type ParsedEnvVar } from '../../core/envFiles.js';
 import { classifyVar } from '../../vault/classify.js';
 import * as store from '../../vault/store.js';
 import type { ClassificationResult, VaultCategory } from '../../shared/types.js';
-import { ui } from '../ui/output.js';
-import { ensureVaultUnlocked, type VaultKey } from '../vaultSession.js';
+import { ui, emitJson } from '../ui/output.js';
+import { ensureVaultUnlocked, unlockForJson, type VaultKey } from '../vaultSession.js';
+import { errorEnvelope } from '../jsonView.js';
+import { envelopeFromError } from '../commandUtil.js';
 import {
   promptCategorySelection,
   promptImportMode,
@@ -58,11 +60,41 @@ function displayValue(row: Row): string {
 
 export interface FetchCommandOptions {
   dir?: string;
+  json?: boolean;
 }
 
 export async function runFetchCommand(opts: FetchCommandOptions = {}): Promise<void> {
-  ui.banner();
   const dir = path.resolve(opts.dir ?? process.cwd());
+
+  // --- Machine-readable: scan + classify only, no interactive import, no values.
+  if (opts.json) {
+    try {
+      const scan = readProjectEnvFiles(dir);
+      const key = store.vaultExists() ? unlockForJson() : null;
+      const classified = [];
+      for (const v of scan.vars) {
+        const cls = classifyVar(v.name, v.value);
+        const existing = store.vaultExists() ? await store.vaultGetByEnvName(v.name, key) : [];
+        classified.push({
+          name: v.name,
+          category: cls.category,
+          type: cls.type,
+          confidence: cls.confidence,
+          isSecret: cls.isSecret,
+          isMachineLocal: cls.isMachineLocal,
+          alreadyInVault: existing.length > 0,
+        });
+      }
+      emitJson({ ok: true, command: 'fetch', scannedFiles: scan.files, classified });
+    } catch (err) {
+      const { code, message } = envelopeFromError(err, 'VAULT');
+      emitJson(errorEnvelope(code, message));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  ui.banner();
 
   // --- Step 1: Scan --------------------------------------------------------
   ui.step('Scanning env files');

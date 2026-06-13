@@ -12,8 +12,10 @@ import { runVaultCommand } from './vault.js';
 import * as store from '../../vault/store.js';
 import { validateKey, canValidate } from '../../vault/validate.js';
 import type { VaultEntry } from '../../shared/types.js';
-import { ui } from '../ui/output.js';
-import { ensureVaultUnlocked } from '../vaultSession.js';
+import { ui, emitJson } from '../ui/output.js';
+import { ensureVaultUnlocked, unlockForJson } from '../vaultSession.js';
+import { keysListEntryJson, errorEnvelope } from '../jsonView.js';
+import { envelopeFromError } from '../commandUtil.js';
 import { promptMenu, promptConfirmDelete } from '../ui/prompts.js';
 
 function entryLabel(e: VaultEntry): string {
@@ -25,13 +27,57 @@ export async function runKeysAdd(name?: string): Promise<void> {
   await runAddCommand(name);
 }
 
-/** kf keys list — delegates to `kf vault api-keys --list`. */
-export async function runKeysList(): Promise<void> {
-  await runVaultCommand('api-keys', { list: true });
+/** kf keys list — delegates to `kf vault api-keys --list` (or --json). */
+export async function runKeysList(json = false): Promise<void> {
+  if (!json) {
+    await runVaultCommand('api-keys', { list: true });
+    return;
+  }
+  try {
+    const entries = store.vaultExists() ? await store.vaultList('api-keys', unlockForJson()) : [];
+    emitJson({ ok: true, command: 'keys list', entries: entries.map(keysListEntryJson) });
+  } catch (err) {
+    const { code, message } = envelopeFromError(err, 'VAULT');
+    emitJson(errorEnvelope(code, message));
+    process.exitCode = 1;
+  }
 }
 
 /** kf keys check — validate every api-key with a known validator. */
-export async function runKeysCheck(): Promise<void> {
+export async function runKeysCheck(json = false): Promise<void> {
+  if (json) {
+    try {
+      const key = unlockForJson();
+      const keys = store.vaultExists()
+        ? (await store.vaultList('api-keys', key)).filter((e) => canValidate(e.provider))
+        : [];
+      const results = [];
+      for (const e of keys) {
+        if (!e.provider) continue;
+        const result = await validateKey(e.provider, e.value);
+        await store.vaultUpdate(
+          e.id,
+          { isValid: result.isValid, lastValidated: result.checkedAt },
+          key,
+        );
+        results.push({
+          envVarName: e.envVarName,
+          type: e.type,
+          isValid: result.isValid,
+          reason: result.reason,
+          latencyMs: result.latencyMs,
+          checkedAt: result.checkedAt,
+        });
+      }
+      emitJson({ ok: true, command: 'keys check', results });
+    } catch (err) {
+      const { code, message } = envelopeFromError(err, 'VAULT');
+      emitJson(errorEnvelope(code, message));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
   ui.banner();
   const key = await ensureVaultUnlocked();
   const keys = (await store.vaultList('api-keys', key)).filter((e) => canValidate(e.provider));

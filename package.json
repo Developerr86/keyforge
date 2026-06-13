@@ -1,6 +1,6 @@
 {
   "name": "keyforge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Clone any repo and get it running in seconds — with an encrypted local vault for your API keys.",
   "type": "module",
   "license": "MIT",

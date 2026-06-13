@@ -3,6 +3,7 @@
 
 import chalk from 'chalk';
 import ora, { type Ora } from 'ora';
+import type { DryRunPreview } from '../../shared/types.js';
 
 export const ui = {
   banner(): void {
@@ -78,3 +79,69 @@ export const ui = {
 
   label: chalk,
 };
+
+const DRY_RULE = '────────────────────────────────────────────────────────';
+
+/**
+ * Render the dry-run preview (Phase 3 §3b). `header` is the command line being
+ * previewed, e.g. "kf clone https://github.com/owner/repo" or "kf run /path".
+ * Never called in --json mode; the call site guards it.
+ */
+export function renderDryRunPreview(preview: DryRunPreview, header: string): void {
+  console.log();
+  console.log('  ' + chalk.bold.cyan('KeyForge dry run') + chalk.dim(' — ' + header));
+  console.log('  ' + chalk.dim(DRY_RULE));
+  console.log();
+
+  if (preview.cloneStep) {
+    console.log('  ' + chalk.bold('Clone'));
+    console.log('    ' + chalk.dim('→ ') + preview.cloneStep.wouldExecute);
+    console.log();
+  }
+
+  console.log('  ' + chalk.bold('Stacks detected'));
+  if (preview.stacksDetected.length === 0) {
+    console.log('    ' + chalk.dim('→ (none detected here)'));
+  } else {
+    for (const s of preview.stacksDetected) console.log('    ' + chalk.dim('→ ') + s);
+  }
+  console.log();
+
+  console.log('  ' + chalk.bold('Install commands'));
+  if (preview.installCommands.length === 0) {
+    console.log('    ' + chalk.dim('→ (none — nothing to install or skipped)'));
+  } else {
+    for (const c of preview.installCommands) console.log('    ' + chalk.dim('→ ') + c);
+  }
+  console.log();
+
+  console.log('  ' + chalk.bold(`Environment (${preview.envVars.length} var${preview.envVars.length === 1 ? '' : 's'})`));
+  let machineLocalSeen = false;
+  for (const v of preview.envVars) {
+    const name = v.name.length >= 22 ? v.name : v.name + ' '.repeat(22 - v.name.length);
+    let detail: string;
+    if (v.source === 'vault') detail = chalk.green('vault match ✓') + chalk.dim(`  (${v.vaultType ?? ''})`);
+    else if (v.source === 'existing') detail = chalk.dim('already set ·   keep existing');
+    else detail = chalk.dim('no match  ·    would prompt');
+    const ml = v.machineLocal ? chalk.yellow('  (machine-local)') : '';
+    if (v.machineLocal) machineLocalSeen = true;
+    console.log('    ' + name + ' ' + detail + ml);
+  }
+  if (machineLocalSeen) {
+    console.log('    ' + chalk.yellow('Would prompt: inject machine-local paths?'));
+  }
+  console.log();
+
+  console.log('  ' + chalk.bold('Post-setup'));
+  console.log('    ' + chalk.dim('→ ') + (preview.launchStep ?? 'do not open'));
+  console.log();
+
+  console.log('  ' + chalk.dim(DRY_RULE));
+  console.log('  ' + chalk.dim('Nothing was written. Run without --dry-run to execute.'));
+  console.log();
+}
+
+/** Serialise a value as pretty JSON to stdout (the --json output channel). */
+export function emitJson(value: unknown): void {
+  console.log(JSON.stringify(value, null, 2));
+}

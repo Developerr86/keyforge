@@ -12,7 +12,19 @@ kf https://github.com/owner/repo
 
 It asks where to clone, clones the repo, detects the tech stack(s), installs the dependencies, and then **fills in `.env` from your encrypted vault** — auto-injecting keys you've used before and prompting only for the ones it's never seen.
 
-> **Status:** Phase 2 complete (v0.2.0). KeyForge now ships an **encrypted local vault** that stores, classifies, validates, and auto-injects your environment values. All vault data stays on your machine — no cloud, no telemetry.
+> **Status:** Phase 3 complete (v0.3.0). On top of the encrypted vault, KeyForge now sets up **already-cloned projects** with `kf run`, previews any action with `--dry-run`, and speaks **`--json`** for scripting and the upcoming GUI. All vault data stays on your machine — no cloud, no telemetry.
+
+---
+
+## What's new in v3 — run, preview, and JSON
+
+Phase 2 could clone-and-fill. Phase 3 meets you wherever your code already is:
+
+- ▶️ **`kf run [path]`** — run the full detect → install → fill-`.env` pipeline on a project you already have locally. If a `.env` exists, it **merges** — adding only the missing vars, never overwriting your real values.
+- 🔎 **`--dry-run`** — on `kf clone` and `kf run`: see exactly what KeyForge *would* do (stacks, install commands, which env vars come from the vault vs. a prompt, where it'd open) without writing a single file.
+- 🤖 **`--json`** — machine-readable output on `clone`, `run`, `vault`, `keys`, and `fetch`. No colours, no prompts, just one JSON object to stdout and a clean exit code. (Vault **values are never** included.)
+- ⚠️ **Machine-local path safety** — path vars flagged machine-local now ask before being injected into a fresh `.env` (and are flagged for callers in `--json`).
+- 🐍 **Smarter Python detection** — `kf` now tells "installed but not on PATH" apart from "not installed", probing common install locations and spotting the Microsoft Store stub.
 
 ---
 
@@ -56,10 +68,13 @@ Phase 1 could *detect* which keys a project needed. Phase 2 actually manages the
 | Command | What it does |
 |---|---|
 | `kf <repo-url>` | Clone, detect, install, and fill `.env` from the vault |
+| `kf run [path]` | Same pipeline on an **existing** local project (merges into any current `.env`) |
 | `kf add [type]` | Add a key / URL / id / config / path to the vault (value entered at a hidden prompt) |
 | `kf fetch` | Scan the current project's `.env` files and import the values into the vault |
 | `kf vault [category]` | Browse and manage the vault (view, set default, validate, edit, delete) |
 | `kf keys add\|list\|remove\|check` | Shortcuts for managing API keys |
+
+Add `--dry-run` to `kf clone`/`kf run` to preview without writing, or `--json` to `clone`, `run`, `vault`, `keys list`, `keys check`, and `fetch` for machine-readable output.
 
 ### `kf <repo-url>` options
 
@@ -67,15 +82,31 @@ Phase 1 could *detect* which keys a project needed. Phase 2 actually manages the
 -d, --dest <path>     Destination directory (skips the prompt)
 --open <target>       Open after setup: vscode | terminal | none
 --no-install          Detect stacks but skip running install commands
+--dry-run             Preview what KeyForge would do without writing anything
+--json                Machine-readable JSON output (no prompts, no colour)
 -v, --version         Print the version
 -h, --help            Show help
+```
+
+### `kf run [path]` options
+
+```
+--open <target>       Open after setup: vscode | terminal | none
+--no-install          Skip dependency installation (only fill .env)
+--no-env              Skip .env injection (only run installs)
+--dry-run             Preview without writing anything
+--json                Machine-readable JSON output
 ```
 
 ### `kf vault` / `kf fetch` options
 
 ```
 kf vault [category] --list     Print entries non-interactively (no browser)
+kf vault [category] --json     Machine-readable entries (never includes values)
 kf fetch --dir <path>          Scan a specific project directory (defaults to cwd)
+kf fetch --json                Scan + classify only (no import, no values)
+kf keys list --json            Stored keys as JSON
+kf keys check --json           Per-key validation results as JSON
 ```
 
 ---
@@ -187,10 +218,13 @@ KeyForge keeps all business logic in a **Core Engine** and a **Vault** layer, bo
 ```
 src/
 ├── cli/                 # presentation only — Commander, Inquirer, Chalk/Ora
-│   ├── commands/        # clone · add · fetch · vault · keys
-│   ├── ui/              # prompts + output helpers
+│   ├── commands/        # clone · run · add · fetch · vault · keys
+│   ├── ui/              # prompts + output helpers (+ dry-run preview, JSON emit)
+│   ├── envResolve.ts    # shared vault match + prompt + machine-local + merge
+│   ├── setupHooks.ts pythonPrompt.ts commandUtil.ts jsonView.ts version.ts
 │   └── vaultSession.ts  # master-password unlock / first-run setup
 ├── core/                # Core Engine — clone, detect, install logic
+│   ├── setup.ts         # shared detect → install → env → launch pipeline (clone + run)
 │   ├── clone.ts detect.ts install.ts python.ts tools.ts launch.ts
 │   ├── env.ts           # API key detection (detect-only)
 │   ├── envFiles.ts      # read real .env files + .env.example names
@@ -214,8 +248,8 @@ KeyForge is built in phases:
 
 - **Phase 1 — CLI MVP** ✅ — clone, detect, install, report required keys.
 - **Phase 2 — Keychain Core** ✅ — encrypted local vault; classify/store/validate; auto-inject `.env` on clone; `add` / `fetch` / `vault` / `keys`.
-- **Phase 3 — Polish + Integration** — profiles, optional `.keyforge.json` project config, `keyforge run` for already-cloned repos, `--dry-run` / `--json`.
-- **Phase 4 — GUI** — an Electron desktop app wrapping the same Core Engine + Vault.
+- **Phase 3 — Polish + Integration** ✅ — `kf run` for already-local projects, `--dry-run`, `--json`, machine-local path warning, Python not-on-path probing. *(Profiles and optional `.keyforge.json` project config deferred to a later pass.)*
+- **Phase 4 — GUI** — an Electron desktop app wrapping the same Core Engine + Vault (will call the CLI with `--json`).
 - **Phase 5 — AI Agent Layer** *(future)* — read setup docs to fill gaps detection can't.
 
 See [`KEYFORGE_PLAN.md`](./KEYFORGE_PLAN.md) for the full design document.

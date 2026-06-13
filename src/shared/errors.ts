@@ -71,6 +71,20 @@ export class ValidationError extends KeyForgeError {
   }
 }
 
+/**
+ * Raised in `--json` mode when a required prompt has no flag fallback (Phase 3
+ * Rule 7). The CLI catches it and prints the structured error envelope so the
+ * future GUI can surface the missing input itself.
+ */
+export class MissingInputError extends KeyForgeError {
+  override readonly code = 'MISSING_INPUT';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'MissingInputError';
+  }
+}
+
 /** Type guard for our own errors vs. unexpected ones. */
 export function isKeyForgeError(err: unknown): err is KeyForgeError {
   return err instanceof KeyForgeError;

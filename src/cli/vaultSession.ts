@@ -6,7 +6,7 @@
 // (Security Rule 6). The vault store itself stays prompt-free (Rule 1).
 
 import * as store from '../vault/store.js';
-import { VaultLockError } from '../shared/errors.js';
+import { VaultLockError, MissingInputError } from '../shared/errors.js';
 import { ui } from './ui/output.js';
 import {
   promptFirstRunMasterPassword,
@@ -55,4 +55,19 @@ export async function ensureVaultUnlocked(): Promise<VaultKey> {
     }
   }
   throw new VaultLockError('Could not unlock the vault after several attempts.');
+}
+
+/**
+ * Non-interactive unlock for --json mode. Returns null for a machine-key vault
+ * (or no vault). Throws MissingInputError for a password-protected vault, since
+ * --json cannot prompt for the master password (Phase 3 Rule 7).
+ */
+export function unlockForJson(): VaultKey {
+  if (!store.vaultExists()) return null;
+  if (store.isMasterPasswordSet()) {
+    throw new MissingInputError(
+      'The vault is password-protected and cannot be unlocked in --json mode.',
+    );
+  }
+  return null;
 }

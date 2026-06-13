@@ -5,12 +5,14 @@
 // single-key bindings. The value is never printed in full — only the Rule 6
 // masked form, and only behind a master-password re-confirmation.
 
-import { ui } from '../ui/output.js';
-import { ensureVaultUnlocked, type VaultKey } from '../vaultSession.js';
+import { ui, emitJson } from '../ui/output.js';
+import { ensureVaultUnlocked, unlockForJson, type VaultKey } from '../vaultSession.js';
 import * as store from '../../vault/store.js';
 import { validateKey, canValidate } from '../../vault/validate.js';
 import { getProvider } from '../../core/providers.js';
 import type { VaultCategory, VaultEntry } from '../../shared/types.js';
+import { vaultEntryJson, errorEnvelope } from '../jsonView.js';
+import { envelopeFromError } from '../commandUtil.js';
 import {
   promptMenu,
   promptEditEntry,
@@ -20,6 +22,7 @@ import {
 
 export interface VaultCommandOptions {
   list?: boolean;
+  json?: boolean;
 }
 
 const CATEGORY_ORDER: VaultCategory[] = ['api-keys', 'urls', 'ids', 'config', 'paths'];
@@ -65,6 +68,25 @@ export async function runVaultCommand(
   categoryArg?: string,
   opts: VaultCommandOptions = {},
 ): Promise<void> {
+  // --- Machine-readable output: no banner, no prompts, no value field. ---
+  if (opts.json) {
+    const cat = normalizeCategory(categoryArg);
+    try {
+      const entries = store.vaultExists() ? await store.vaultList(cat, unlockForJson()) : [];
+      emitJson({
+        ok: true,
+        command: 'vault',
+        category: cat ?? null,
+        entries: entries.map(vaultEntryJson),
+      });
+    } catch (err) {
+      const { code, message } = envelopeFromError(err, 'VAULT');
+      emitJson(errorEnvelope(code, message));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
   ui.banner();
   const key = await ensureVaultUnlocked();
 

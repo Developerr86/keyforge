@@ -208,3 +208,143 @@ export interface ValidationResult {
   /** ISO 8601. */
   checkedAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 3 — Shared setup pipeline (kf clone + kf run), --dry-run, --json
+// ---------------------------------------------------------------------------
+
+/**
+ * One resolved-or-pending env var, as produced by the CLI's vault-match step
+ * and consumed by {@link runSetup} to write `.env` and build the dry-run preview.
+ */
+export interface EnvResolution {
+  /** The env-example file the names came from (relative to projectDir). */
+  exampleFile: string;
+  /** Values ready to write to `.env` (from vault or user input). */
+  resolved: ResolvedEnvVar[];
+  /** Var names that had no value (unmatched + user-declined). */
+  prompted: string[];
+  /** Names matched from the vault. */
+  fromVault: string[];
+  /** Names skipped because the user declined to enter a value. */
+  skipped: string[];
+  /** Was at least one isMachineLocal path injected? */
+  machineLocalInjected: boolean;
+  /** Names of isMachineLocal vars the user declined to inject. */
+  machineLocalSkipped: string[];
+  /** True when an existing `.env` was merged (kf run). */
+  mergeMode: boolean;
+  /** Per-var preview rows for --dry-run / --json preview output. */
+  previewVars: DryRunEnvVar[];
+}
+
+/**
+ * Optional callback the CLI passes to {@link runSetup} so the (interactive,
+ * vault-bound) env resolution happens at the right point in the pipeline —
+ * after install, before launch — without `runSetup` importing the CLI or the
+ * vault. Returns null to skip env injection entirely (e.g. user declined merge).
+ */
+export type ResolveEnvVars = (
+  exampleFile: string,
+  names: string[],
+) => Promise<EnvResolution | null>;
+
+export interface SetupOptions {
+  /** Absolute path to the project root. */
+  projectDir: string;
+  /** If true, no writes, no subprocesses — populate the preview instead. */
+  dryRun: boolean;
+  /** If true, suppress all console output from this module. */
+  json: boolean;
+  /** Skip the install step. */
+  noInstall: boolean;
+  /** Skip the env injection step. */
+  noEnv: boolean;
+  /**
+   * Where to open the project after setup. Omit to defer the choice to the
+   * CLI's `resolveOpenTarget` hook (so the prompt keeps its end-of-flow spot).
+   */
+  openIn?: OpenTarget;
+  /**
+   * Pre-detected stacks. If omitted, runSetup detects them. The CLI pre-detects
+   * so it can prompt for a Python strategy before calling runSetup.
+   */
+  stacks?: DetectedStack[];
+  /** Python strategy, if already determined by a prompt in the CLI. */
+  pythonStrategy?: PythonEnvStrategy;
+  /** Conda env name, if the strategy is conda. */
+  pythonEnvName?: string;
+  /**
+   * CLI-provided env resolver (vault match + prompts). Called after install,
+   * before launch. Omitted → `.env.example` names are returned unresolved.
+   */
+  resolveEnvVars?: ResolveEnvVars;
+}
+
+export interface SetupResult {
+  projectDir: string;
+  stacks: DetectedStack[];
+  installResults: InstallOutcome[];
+  /** null if noEnv or no .env.example. */
+  envResult: EnvSetupResult | null;
+  /** null if openIn === 'none'. */
+  launchResult: LaunchResultLike | null;
+  /** Populated only when dryRun === true. */
+  dryRunPreview: DryRunPreview | null;
+  /** Non-fatal issues to surface to the user. */
+  warnings: string[];
+  /**
+   * Set when noEnv is false, no resolver ran, and a .env.example exists — the
+   * declared var names for the CLI to handle. Empty otherwise.
+   */
+  unresolvedEnvVars: string[];
+}
+
+export interface EnvSetupResult {
+  varsTotal: number;
+  varsFromVault: number;
+  varsPrompted: number;
+  /** unmatched + user declined to enter. */
+  varsSkipped: number;
+  envPath: string;
+  gitignoreUpdated: boolean;
+  /** true if any isMachineLocal vars were injected. */
+  machineLocalInjected: boolean;
+  /** names of isMachineLocal vars the user declined. */
+  machineLocalSkipped: string[];
+  /** true if an existing .env was merged (kf run). */
+  mergeMode: boolean;
+}
+
+/** Mirror of core/launch.ts LaunchResult, declared here to avoid a CLI→core type leak. */
+export interface LaunchResultLike {
+  opened: boolean;
+  message: string;
+}
+
+export interface DryRunStep {
+  description: string;
+  wouldExecute: string;
+}
+
+export interface DryRunEnvVar {
+  name: string;
+  source: 'vault' | 'would-prompt' | 'existing';
+  /** e.g. "openai › work". */
+  vaultType?: string;
+  machineLocal?: boolean;
+}
+
+export interface DryRunPreview {
+  /** null for kf run (no clone). */
+  cloneStep: DryRunStep | null;
+  stacksDetected: string[];
+  installCommands: string[];
+  envVars: DryRunEnvVar[];
+  launchStep: string | null;
+}
+
+/** Generic JSON success/error envelope written to stdout in --json mode. */
+export type JsonOutput<T> =
+  | ({ ok: true } & T)
+  | { ok: false; error: { code: string; message: string } };

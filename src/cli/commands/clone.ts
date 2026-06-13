@@ -1,39 +1,38 @@
-// Orchestrates the full Phase 1 pipeline:
-//   prompt dest → clone → detect stacks → run installs → detect keys → launch
-// All business logic lives in src/core/*; this file only wires + presents.
+// `kf clone <repo-url>` (and the bare `kf <url>` form).
+//
+// Clone-specific concerns only: URL/destination handling, the git clone itself,
+// the Python-strategy prompt, and rendering. The shared detect → install → env →
+// launch pipeline lives in core/setup.ts (runSetup), so kf clone and kf run never
+// duplicate it (Phase 3 Rule 2). Supports --dry-run and --json.
 
 import path from 'node:path';
 import { cloneRepo, isDestinationUsable, isLikelyGitUrl, repoNameFromUrl } from '../../core/clone.js';
 import { detectStacks } from '../../core/detect.js';
-import { runInstalls } from '../../core/install.js';
-import { buildPythonInstallCommands, requiredToolFor } from '../../core/python.js';
-import { checkTool } from '../../core/tools.js';
 import { detectRequiredKeys } from '../../core/env.js';
-import { readEnvExampleNames } from '../../core/envFiles.js';
-import { writeEnv } from '../../core/envWriter.js';
-import { launchProject } from '../../core/launch.js';
+import { runSetup } from '../../core/setup.js';
 import { isKeyForgeError } from '../../shared/errors.js';
-import type { OpenTarget, ResolvedEnvVar } from '../../shared/types.js';
+import type {
+  DetectedStack,
+  KeyDetectionResult,
+  OpenTarget,
+  PythonEnvStrategy,
+} from '../../shared/types.js';
 import { PROVIDER_HINTS } from '../../core/providers.js';
-import { classifyVar } from '../../vault/classify.js';
-import { matchEnvVars } from '../../vault/match.js';
-import * as store from '../../vault/store.js';
-import { ensureVaultUnlocked, type VaultKey } from '../vaultSession.js';
-import { ui } from '../ui/output.js';
-import {
-  promptCondaEnvName,
-  promptConfirm,
-  promptDestination,
-  promptEnvValue,
-  promptOpenTarget,
-  promptPythonEnv,
-  promptReselectEnv,
-} from '../ui/prompts.js';
+import { ui, renderDryRunPreview, emitJson } from '../ui/output.js';
+import { makeEnvResolver } from '../envResolve.js';
+import { buildInteractiveHooks } from '../setupHooks.js';
+import { resolvePythonStrategy } from '../pythonPrompt.js';
+import { fail, resolveOpenTarget, envelopeFromError, renderStacks } from '../commandUtil.js';
+import { stacksJson, installResultsJson, envJson } from '../jsonView.js';
+import { VERSION } from '../version.js';
+import { promptDestination } from '../ui/prompts.js';
 
 export interface CloneCommandOptions {
   dest?: string;
   open?: string;
   install?: boolean; // commander sets `false` for --no-install
+  dryRun?: boolean;
+  json?: boolean;
 }
 
 function providerLabel(id: string | null): string {
@@ -42,166 +41,168 @@ function providerLabel(id: string | null): string {
 }
 
 export async function runCloneCommand(repoUrl: string, options: CloneCommandOptions): Promise<void> {
-  ui.banner();
+  const json = options.json === true;
+  const dryRun = options.dryRun === true;
+  try {
+    await cloneFlow(repoUrl, options, json, dryRun);
+  } catch (err) {
+    if (json) {
+      const { code, message } = envelopeFromError(err, 'CLONE_ERROR');
+      fail(true, code, message, () => {});
+      return;
+    }
+    throw err; // index.ts handles ExitPromptError and unexpected errors
+  }
+}
+
+async function cloneFlow(
+  repoUrl: string,
+  options: CloneCommandOptions,
+  json: boolean,
+  dryRun: boolean,
+): Promise<void> {
+  if (!json) ui.banner();
 
   if (!isLikelyGitUrl(repoUrl)) {
-    ui.error(`"${repoUrl}" doesn't look like a git URL.`);
-    ui.dim('Try something like: kf https://github.com/owner/repo');
-    process.exitCode = 1;
+    fail(json, 'CLONE_ERROR', `"${repoUrl}" doesn't look like a git URL.`, () => {
+      ui.error(`"${repoUrl}" doesn't look like a git URL.`);
+      ui.dim('Try something like: kf https://github.com/owner/repo');
+    });
     return;
   }
 
   const repoName = repoNameFromUrl(repoUrl);
+  const noInstall = options.install === false;
+  const explicitOpen = resolveOpenTarget(options.open);
 
   // --- Destination ---
-  let dest = options.dest ? path.resolve(options.dest) : await promptDestination(repoName);
-  while (!isDestinationUsable(dest)) {
-    ui.warn(`"${dest}" already exists and isn't empty.`);
+  let dest: string;
+  if (options.dest) {
+    dest = path.resolve(options.dest);
+  } else if (json || dryRun) {
+    // No prompts in json/dry-run — fall back to the documented default.
+    dest = path.resolve(process.cwd(), repoName);
+  } else {
     dest = await promptDestination(repoName);
+    while (!isDestinationUsable(dest)) {
+      ui.warn(`"${dest}" already exists and isn't empty.`);
+      dest = await promptDestination(repoName);
+    }
+  }
+  if (!dryRun && (json || options.dest) && !isDestinationUsable(dest)) {
+    fail(json, 'CLONE_ERROR', `"${dest}" already exists and isn't empty.`, () => {
+      ui.error(`"${dest}" already exists and isn't empty.`);
+    });
+    return;
+  }
+
+  // --- Dry-run: plan only (no clone, so stacks/env can't be detected yet). ---
+  if (dryRun) {
+    const result = await runSetup({
+      projectDir: dest,
+      dryRun: true,
+      json,
+      noInstall,
+      noEnv: false,
+      openIn: explicitOpen,
+      resolveEnvVars: makeEnvResolver({ dest, json, dryRun: true }),
+    });
+    const preview = result.dryRunPreview!;
+    preview.cloneStep = {
+      description: 'Clone repo',
+      wouldExecute: `git clone ${repoUrl} ${dest}`,
+    };
+    if (json) {
+      emitJson({ ok: true, command: 'clone', dryRun: true, preview });
+    } else {
+      renderDryRunPreview(preview, `kf clone ${repoUrl}`);
+      ui.dim('Stacks and env vars are detected after cloning — this previews the clone plan.');
+    }
+    return;
   }
 
   // --- Clone ---
-  ui.blank();
-  ui.step(`Cloning ${repoName}`);
-  const spinner = ui.spinner(`Cloning into ${dest}`);
+  if (!json) {
+    ui.blank();
+    ui.step(`Cloning ${repoName}`);
+  }
+  const spinner = json ? null : ui.spinner(`Cloning into ${dest}`);
   try {
     await cloneRepo({
       repoUrl,
       destination: dest,
       onProgress: (pct) => {
-        spinner.text = `Cloning into ${dest}  ${pct}%`;
+        if (spinner) spinner.text = `Cloning into ${dest}  ${pct}%`;
       },
     });
-    spinner.succeed(`Cloned into ${dest}`);
+    spinner?.succeed(`Cloned into ${dest}`);
   } catch (err) {
-    spinner.fail('Clone failed');
-    reportError(err);
-    process.exitCode = 1;
+    spinner?.fail('Clone failed');
+    const { code, message } = envelopeFromError(err, 'CLONE_ERROR');
+    fail(json, code, message, () => reportError(err));
     return;
   }
 
-  // --- Detect stacks ---
-  ui.blank();
-  ui.step('Detecting tech stack');
+  // --- Detect (here, so we can prompt for a Python strategy). ---
   const stacks = detectStacks(dest);
-
-  if (stacks.length === 0) {
-    ui.warn('No known dependency files detected.');
-    ui.dim('You may need to set this project up manually.');
-  } else {
-    for (const stack of stacks) {
-      if (stack.autoRun) {
-        ui.success(`${stack.label}  ${ui.label.dim('(' + stack.marker + ')')}`);
-      } else {
-        ui.info(`${ui.label.yellow('•')} ${stack.label}  ${ui.label.dim('(' + stack.marker + ')')}`);
-        if (stack.note) ui.dim('  ' + stack.note);
-      }
-    }
+  if (!json) {
+    ui.blank();
+    ui.step('Detecting tech stack');
+    renderStacks(stacks);
   }
 
-  // --- Install ---
-  const autoStacks = stacks.filter((s) => s.autoRun && s.installCommands.length > 0);
-  if (options.install !== false && autoStacks.length > 0) {
-    // For pip-based Python stacks, ask which environment to install into and
-    // rebuild that stack's commands before running anything.
-    for (const stack of autoStacks) {
-      if (!stack.python) continue;
-      ui.blank();
-      let strategy = await promptPythonEnv(stack.label);
-
-      // Verify the chosen strategy's tool exists; if not, notify precisely and
-      // let the user re-select (or proceed anyway).
-      for (;;) {
-        const tool = requiredToolFor(strategy);
-        const check = await checkTool(tool);
-        if (check.status === 'available') break;
-
-        ui.blank();
-        if (check.status === 'not-on-path') {
-          ui.warn(`${check.tool} is installed but not on your PATH${check.foundAt ? ` (found at ${check.foundAt})` : ''}.`);
-        } else {
-          ui.warn(`${check.tool} isn't installed.`);
-        }
-        if (check.hint) ui.dim(check.hint);
-        ui.blank();
-
-        const reselect = await promptReselectEnv(check.tool);
-        if (!reselect) break; // proceed anyway with the current strategy
-        strategy = await promptPythonEnv(stack.label);
-      }
-
-      const condaEnvName =
-        strategy === 'conda' ? await promptCondaEnvName(repoName) : undefined;
-      stack.installCommands = buildPythonInstallCommands(strategy, stack.python.target, {
-        dir: dest,
-        condaEnvName,
-      });
+  // --- Python strategy (interactive only). ---
+  let pythonStrategy: PythonEnvStrategy | undefined;
+  let pythonEnvName: string | undefined;
+  const pipStack = stacks.find((s) => s.python && s.autoRun);
+  if (!noInstall && pipStack) {
+    if (json) {
+      pythonStrategy = 'venv';
+    } else {
+      const chosen = await resolvePythonStrategy(pipStack.label, repoName);
+      pythonStrategy = chosen.strategy;
+      pythonEnvName = chosen.envName;
     }
-
-    ui.blank();
-    ui.step('Installing dependencies');
-    const outcomes = await runInstalls(autoStacks, dest, {
-      onCommand: (stack, command) => {
-        ui.blank();
-        ui.info(ui.label.bold(`$ ${command}`) + ui.label.dim(`  · ${stack.label}`));
-      },
-      onAudit: (_stack, vulns) => {
-        ui.blank();
-        ui.warn(`npm found ${vulns} vulnerability(ies) — running npm audit fix`);
-      },
-    });
-    ui.blank();
-    for (const outcome of outcomes) {
-      if (outcome.success) {
-        ui.success(`${outcome.stack.label} installed`);
-        if (outcome.audit?.fixAttempted) {
-          ui.dim(`  ran npm audit fix on ${outcome.audit.vulnerabilities} vulnerability(ies)`);
-        } else if (outcome.audit) {
-          ui.dim('  npm audit: no vulnerabilities');
-        }
-      } else {
-        ui.error(outcome.error ?? `${outcome.stack.label} failed`);
-      }
-    }
-  } else if (options.install === false) {
-    ui.dim('Skipped installs (--no-install).');
   }
+  if (noInstall && !json) ui.dim('Skipped installs (--no-install).');
 
-  // --- Detect required API keys (detect-only in Phase 1) ---
-  ui.blank();
-  ui.step('Checking for required API keys');
+  // Required-keys report (clone-only Phase 1 flavour) — computed now, shown
+  // after install via the onAfterInstall hook; reused in the summary.
   const keyResult = detectRequiredKeys(dest);
-  if (keyResult.keys.length === 0) {
-    ui.success('No API keys appear to be required.');
-  } else {
-    ui.warn(`This project needs ${keyResult.keys.length} credential(s). KeyForge will not set these yet:`);
-    ui.blank();
-    for (const key of keyResult.keys) {
-      const where = key.source === 'env-example' ? key.file : `${key.file}, not in env example`;
-      ui.info(
-        `${ui.label.bold(key.name)}  ${ui.label.cyan(providerLabel(key.provider))}  ${ui.label.dim('— ' + where)}`,
-      );
-    }
-    ui.blank();
-    ui.dim('KeyForge will try to fill these from your vault next.');
-  }
 
-  // --- Set up .env from the vault ---
-  await setupEnvFromVault(dest);
-
-  // --- Launch ---
-  ui.blank();
-  let openTarget: OpenTarget;
-  if (options.open === 'vscode' || options.open === 'terminal' || options.open === 'none') {
-    openTarget = options.open;
-  } else {
-    openTarget = await promptOpenTarget();
-  }
-  const launch = await launchProject(dest, openTarget);
-  if (launch.opened) ui.success(launch.message);
-  else if (openTarget !== 'none') ui.warn(launch.message);
+  const result = await runSetup(
+    {
+      projectDir: dest,
+      dryRun: false,
+      json,
+      noInstall,
+      noEnv: false,
+      openIn: json ? (explicitOpen ?? 'none') : explicitOpen,
+      stacks,
+      pythonStrategy,
+      pythonEnvName,
+      resolveEnvVars: makeEnvResolver({ dest, json, dryRun: false }),
+    },
+    buildInteractiveHooks({ json, onAfterInstall: () => renderKeysReport(keyResult) }),
+  );
 
   // --- Summary ---
+  if (json) {
+    emitJson({
+      ok: true,
+      command: 'clone',
+      version: VERSION,
+      repoUrl,
+      projectDir: dest,
+      stacks: stacksJson(result.stacks, pythonStrategy ?? 'venv'),
+      installResults: installResultsJson(result.installResults, pythonStrategy ?? 'venv'),
+      env: envJson(result.envResult, { includeMergeMode: false }),
+      warnings: result.warnings,
+      dryRun: false,
+    });
+    return;
+  }
+
   ui.blank();
   ui.step('Done');
   ui.success(`${repoName} is ready at ${dest}`);
@@ -211,112 +212,25 @@ export async function runCloneCommand(repoUrl: string, options: CloneCommandOpti
   ui.blank();
 }
 
-function padName(s: string, n = 22): string {
-  return s.length >= n ? s : s + ' '.repeat(n - s.length);
-}
+// --- Clone-only rendering ----------------------------------------------------
 
-/**
- * After install, fill the project's .env from the vault: match declared env vars
- * against stored entries, inject matches, prompt for the rest, write .env, and
- * protect it with .gitignore. Skips silently if there's no .env.example.
- */
-async function setupEnvFromVault(dest: string): Promise<void> {
-  const example = readEnvExampleNames(dest);
-  if (!example.file || example.names.length === 0) return;
-
+function renderKeysReport(keyResult: KeyDetectionResult): void {
   ui.blank();
-  ui.step('Setting up .env');
-
-  // Only read the vault if it already exists — never force vault creation just
-  // to clone. Without a vault, everything is "unmatched" and prompted.
-  let key: VaultKey = null;
-  let haveVault = store.vaultExists();
-  const matches = haveVault
-    ? await matchEnvVars(example.names, (key = await ensureVaultUnlocked()))
-    : example.names.map((n) => ({
-        envVarName: n,
-        matched: false as const,
-        entry: null,
-        matchType: null,
-        ambiguous: false,
-      }));
-
-  ui.blank();
-  for (const m of matches) {
-    if (m.matched && m.entry) {
-      const loc = `${m.entry.type}${m.entry.name ? ' › ' + m.entry.name : ''}`;
-      ui.success(`${padName(m.envVarName)} ${ui.label.dim('→ matched vault (' + loc + ')')}  will inject`);
-      if (m.ambiguous) {
-        ui.dim(`  multiple ${m.entry.type} entries and no default — using the most recent`);
-      }
-    } else {
-      ui.info(`${ui.label.dim('·')} ${padName(m.envVarName)} ${ui.label.dim('→ not in vault')}  will prompt`);
-    }
-  }
-
-  const resolved: ResolvedEnvVar[] = [];
-  for (const m of matches) {
-    if (m.matched && m.entry) resolved.push({ name: m.envVarName, value: m.entry.value, source: 'vault' });
-  }
-
-  const unmatched = matches.filter((m) => !m.matched);
-  if (unmatched.length === 0) {
-    ui.blank();
-    ui.success(`All ${matches.length} env var(s) matched from vault.`);
-  } else {
-    ui.blank();
-    ui.info(`${unmatched.length} value(s) need your input:`);
-    for (const m of unmatched) {
-      const cls = classifyVar(m.envVarName, '');
-      const typeLabel = cls.provider ? `${cls.category} — ${cls.type}` : cls.category;
-      ui.blank();
-      ui.info(ui.label.bold(m.envVarName) + ui.label.dim(`  (${typeLabel})`));
-      const value = await promptEnvValue('  Enter value', cls.isSecret);
-      if (value.trim() === '') {
-        ui.dim('  skipped (no value entered)');
-        continue;
-      }
-      resolved.push({ name: m.envVarName, value, source: 'user-input' });
-
-      if (await promptConfirm('  Save to vault?', true)) {
-        if (!haveVault) {
-          key = await ensureVaultUnlocked();
-          haveVault = true;
-        }
-        await store.vaultAdd(
-          {
-            category: cls.category,
-            type: cls.type,
-            name: null,
-            envVarName: m.envVarName,
-            value,
-            provider: cls.provider,
-            isDefault: false,
-            isMachineLocal: cls.isMachineLocal,
-            lastValidated: null,
-            isValid: null,
-            tags: [],
-          },
-          key,
-        );
-      }
-    }
-  }
-
-  if (resolved.length === 0) {
-    ui.blank();
-    ui.dim('No values to write to .env.');
+  ui.step('Checking for required API keys');
+  if (keyResult.keys.length === 0) {
+    ui.success('No API keys appear to be required.');
     return;
   }
-
+  ui.warn(`This project needs ${keyResult.keys.length} credential(s). KeyForge will not set these yet:`);
   ui.blank();
-  const spinner = ui.spinner('Writing .env');
-  const result = await writeEnv(dest, resolved);
-  spinner.succeed(`Wrote .env  ${ui.label.dim(`(${result.written.length} value(s))`)}`);
-  if (result.gitignoreUpdated) ui.success('Added .env to .gitignore');
-  if (result.skipped.length > 0) {
-    ui.dim(`  skipped ${result.skipped.length} (already present in .env or empty)`);
+  for (const key of keyResult.keys) {
+    const where = key.source === 'env-example' ? key.file : `${key.file}, not in env example`;
+    ui.info(
+      `${ui.label.bold(key.name)}  ${ui.label.cyan(providerLabel(key.provider))}  ${ui.label.dim('— ' + where)}`,
+    );
   }
+  ui.blank();
+  ui.dim('KeyForge will try to fill these from your vault next.');
 }
 
 function reportError(err: unknown): void {

@@ -3,18 +3,24 @@
 
 import { Command } from 'commander';
 import { runCloneCommand, type CloneCommandOptions } from './commands/clone.js';
+import { runRunCommand, type RunCommandOptions } from './commands/run.js';
 import { runAddCommand } from './commands/add.js';
 import { runVaultCommand, type VaultCommandOptions } from './commands/vault.js';
 import { runFetchCommand, type FetchCommandOptions } from './commands/fetch.js';
 import { runKeysAdd, runKeysList, runKeysCheck, runKeysRemove } from './commands/keys.js';
 import { ui } from './ui/output.js';
+import { VERSION } from './version.js';
 
 const program = new Command();
 
 program
   .name('keyforge')
   .description('Clone any repo and get it running in seconds.')
-  .version('0.2.0', '-v, --version');
+  .version(VERSION, '-v, --version');
+
+// Options after a subcommand (e.g. `kf run . --json`) belong to that subcommand,
+// not the root — without this, the root consumes shared flags like --json/--dry-run.
+program.enablePositionalOptions();
 
 // Bare form: `kf <repo-url>` (the primary Phase 1 flow).
 program
@@ -22,6 +28,8 @@ program
   .option('-d, --dest <path>', 'Destination directory (skips the prompt)')
   .option('--open <target>', 'Open after setup: vscode | terminal | none')
   .option('--no-install', 'Detect stacks but skip running install commands')
+  .option('--dry-run', 'Preview what KeyForge would do without writing anything')
+  .option('--json', 'Machine-readable JSON output (no prompts, no colour)')
   .action(async (repoUrl: string | undefined, options: CloneCommandOptions) => {
     if (!repoUrl) {
       program.help();
@@ -38,8 +46,24 @@ program
   .option('-d, --dest <path>', 'Destination directory (skips the prompt)')
   .option('--open <target>', 'Open after setup: vscode | terminal | none')
   .option('--no-install', 'Detect stacks but skip running install commands')
+  .option('--dry-run', 'Preview what KeyForge would do without writing anything')
+  .option('--json', 'Machine-readable JSON output (no prompts, no colour)')
   .action(async (repoUrl: string, options: CloneCommandOptions) => {
     await runCloneCommand(repoUrl, options);
+  });
+
+// `kf run [path]` — run the setup pipeline on an existing local directory.
+program
+  .command('run')
+  .description('Set up an existing local project (install + fill .env from vault)')
+  .argument('[path]', 'Project directory (defaults to the current directory)')
+  .option('--open <target>', 'Open after setup: vscode | terminal | none')
+  .option('--no-install', 'Skip dependency installation (only do .env injection)')
+  .option('--no-env', 'Skip .env injection (only run installs)')
+  .option('--dry-run', 'Preview what KeyForge would do without writing anything')
+  .option('--json', 'Machine-readable JSON output (no prompts, no colour)')
+  .action(async (pathArg: string | undefined, options: RunCommandOptions) => {
+    await runRunCommand(pathArg, options);
   });
 
 // `kf add [type]` — add an entry to the vault. A value is never accepted as an
@@ -60,6 +84,7 @@ program
   .description('Browse and manage your vault')
   .argument('[category]', 'Jump to a category: api-keys | urls | ids | config | paths')
   .option('--list', 'Print entries non-interactively instead of browsing')
+  .option('--json', 'Machine-readable JSON output (no values, no prompts)')
   .action(async (category: string | undefined, options: VaultCommandOptions) => {
     await runVaultCommand(category, options);
   });
@@ -69,6 +94,7 @@ program
   .command('fetch')
   .description("Import an existing project's .env values into your vault")
   .option('-d, --dir <path>', 'Project directory to scan (defaults to cwd)')
+  .option('--json', 'Machine-readable scan + classify output (no import, no values)')
   .action(async (options: FetchCommandOptions) => {
     await runFetchCommand(options);
   });
@@ -85,14 +111,16 @@ keys
 keys
   .command('list')
   .description('List stored API keys')
-  .action(async () => {
-    await runKeysList();
+  .option('--json', 'Machine-readable JSON output (no values)')
+  .action(async (options: { json?: boolean }) => {
+    await runKeysList(options.json === true);
   });
 keys
   .command('check')
   .description('Validate stored API keys against their providers')
-  .action(async () => {
-    await runKeysCheck();
+  .option('--json', 'Machine-readable JSON output')
+  .action(async (options: { json?: boolean }) => {
+    await runKeysCheck(options.json === true);
   });
 keys
   .command('remove')
