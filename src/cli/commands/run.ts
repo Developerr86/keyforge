@@ -23,6 +23,7 @@ export interface RunCommandOptions {
   open?: string;
   dryRun?: boolean;
   json?: boolean;
+  vaultMatch?: boolean; // commander sets false for --no-vault-match
 }
 
 export async function runRunCommand(pathArg: string | undefined, options: RunCommandOptions): Promise<void> {
@@ -64,6 +65,7 @@ async function runFlow(
 
   const noInstall = options.install === false;
   let noEnv = options.env === false;
+  const noVaultMatch = options.vaultMatch === false;
   const explicitOpen = resolveOpenTarget(options.open);
   const stacks = detectStacks(dir);
 
@@ -75,9 +77,10 @@ async function runFlow(
       json,
       noInstall,
       noEnv,
+      noVaultMatch,
       openIn: explicitOpen,
       stacks,
-      resolveEnvVars: makeEnvResolver({ dest: dir, json, dryRun: true }),
+      resolveEnvVars: noVaultMatch ? undefined : makeEnvResolver({ dest: dir, json, dryRun: true }),
     });
     const preview = result.dryRunPreview!;
     if (json) emitJson({ ok: true, command: 'run', dryRun: true, preview });
@@ -109,7 +112,8 @@ async function runFlow(
   if (noInstall && !json) ui.dim('Skipped installs (--no-install).');
 
   // --- 5. Merge-mode confirmation when a .env already exists (interactive). ---
-  if (!noEnv && !json) {
+  // Skipped under --no-vault-match: this command writes no .env in that mode.
+  if (!noEnv && !json && !noVaultMatch) {
     const analysis = analyzeEnvForMerge(dir);
     const envExists = existsSync(path.join(dir, '.env'));
     if (analysis.exampleFile && envExists) {
@@ -134,11 +138,12 @@ async function runFlow(
       json,
       noInstall,
       noEnv,
+      noVaultMatch,
       openIn: json ? (explicitOpen ?? 'none') : explicitOpen,
       stacks,
       pythonStrategy,
       pythonEnvName,
-      resolveEnvVars: makeEnvResolver({ dest: dir, json, dryRun: false }),
+      resolveEnvVars: noVaultMatch ? undefined : makeEnvResolver({ dest: dir, json, dryRun: false }),
     },
     buildInteractiveHooks({ json }),
   );
@@ -153,6 +158,7 @@ async function runFlow(
       stacks: stacksJson(result.stacks, pythonStrategy ?? 'venv'),
       installResults: installResultsJson(result.installResults, pythonStrategy ?? 'venv'),
       env: envJson(result.envResult, { includeMergeMode: true }),
+      unresolvedEnvVars: result.unresolvedEnvVars,
       warnings: result.warnings,
       pythonStrategyDefaulted,
       dryRun: false,

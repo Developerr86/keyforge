@@ -43,6 +43,19 @@ interface VaultConfig {
   encryption: EncryptionMode;
 }
 
+/**
+ * How a store operation unlocks the vault. The Phase 1–3 call sites pass a
+ * master password (`string`) or `null` (machine-key fallback) exactly as before.
+ * Phase 4's daemon, which derives the key ONCE at startup and holds it for its
+ * lifetime, passes `{ derivedKey }` instead so it never re-runs PBKDF2 or
+ * re-prompts. This is purely additive — `string | null` is still accepted.
+ */
+export type VaultUnlock = string | null | { derivedKey: Buffer };
+
+function isDerivedKey(unlock: VaultUnlock | undefined): unlock is { derivedKey: Buffer } {
+  return typeof unlock === 'object' && unlock !== null && 'derivedKey' in unlock;
+}
+
 // --- Paths ------------------------------------------------------------------
 
 function baseDir(): string {
@@ -131,6 +144,22 @@ function deriveKey(mode: EncryptionMode, masterPassword: string | null | undefin
   return pbkdf2Sync(material, salt, PBKDF2_ITERATIONS, KEY_LEN, 'sha256');
 }
 
+/**
+ * Derive the vault encryption key once, for callers that hold it across many
+ * operations (the Phase 4 daemon). The mode follows the existing vault config
+ * if present, else `password` when a password is given and `machine` otherwise
+ * (the first-run case, where `initVault` will create the vault in that mode).
+ *
+ * Deriving the key does NOT prove it is correct — a wrong password yields a key
+ * that fails to decrypt. Callers verify by attempting a read (which throws
+ * {@link VaultLockError}) before trusting the key.
+ */
+export function deriveVaultKey(masterPassword: string | null): Buffer {
+  const config = readConfig();
+  const mode: EncryptionMode = config?.encryption ?? (masterPassword ? 'password' : 'machine');
+  return deriveKey(mode, masterPassword);
+}
+
 // --- Encrypt / decrypt ------------------------------------------------------
 
 function encrypt(plaintext: string, key: Buffer): Buffer {
@@ -187,11 +216,13 @@ export async function initVault(masterPassword: string | null): Promise<void> {
 
 // --- Read / write the whole file -------------------------------------------
 
-async function readVault(masterPassword?: string | null): Promise<VaultFile> {
+async function readVault(masterPassword?: VaultUnlock): Promise<VaultFile> {
   const config = readConfig();
   const { vault } = paths();
   if (!config || !existsSync(vault)) return { ...EMPTY_VAULT };
-  const key = deriveKey(config.encryption, masterPassword);
+  const key = isDerivedKey(masterPassword)
+    ? masterPassword.derivedKey
+    : deriveKey(config.encryption, masterPassword);
   let json: string;
   try {
     json = decrypt(readFileSync(vault), key);
@@ -212,12 +243,14 @@ async function readVault(masterPassword?: string | null): Promise<VaultFile> {
   }
 }
 
-async function writeVault(file: VaultFile, masterPassword?: string | null): Promise<void> {
+async function writeVault(file: VaultFile, masterPassword?: VaultUnlock): Promise<void> {
   const config = readConfig();
   if (!config) {
     throw new VaultError('Vault is not initialized. Call initVault() first.', 'VAULT_NOT_FOUND');
   }
-  const key = deriveKey(config.encryption, masterPassword);
+  const key = isDerivedKey(masterPassword)
+    ? masterPassword.derivedKey
+    : deriveKey(config.encryption, masterPassword);
   const blob = encrypt(JSON.stringify(file), key);
   writeFileSync(paths().vault, blob, { mode: 0o600 });
   lockDown(paths().vault);
@@ -227,7 +260,7 @@ async function writeVault(file: VaultFile, masterPassword?: string | null): Prom
 
 export async function vaultAdd(
   entry: Omit<VaultEntry, 'id' | 'addedAt'>,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<VaultEntry> {
   const file = await readVault(masterPassword);
   const existingOfType = file.entries.filter((e) => e.type === entry.type);
@@ -252,7 +285,7 @@ export async function vaultAdd(
 
 export async function vaultGet(
   id: string,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<VaultEntry | null> {
   const file = await readVault(masterPassword);
   return file.entries.find((e) => e.id === id) ?? null;
@@ -260,7 +293,7 @@ export async function vaultGet(
 
 export async function vaultGetByEnvName(
   envVarName: string,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<VaultEntry[]> {
   const file = await readVault(masterPassword);
   const target = envVarName.toUpperCase();
@@ -269,7 +302,7 @@ export async function vaultGetByEnvName(
 
 export async function vaultGetByType(
   type: string,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<VaultEntry[]> {
   const file = await readVault(masterPassword);
   return file.entries.filter((e) => e.type === type).sort(byAddedAt);
@@ -277,7 +310,7 @@ export async function vaultGetByType(
 
 export async function vaultList(
   category?: VaultCategory,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<VaultEntry[]> {
   const file = await readVault(masterPassword);
   const list = category ? file.entries.filter((e) => e.category === category) : file.entries;
@@ -287,7 +320,7 @@ export async function vaultList(
 export async function vaultUpdate(
   id: string,
   patch: Partial<VaultEntry>,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<VaultEntry> {
   const file = await readVault(masterPassword);
   const entry = file.entries.find((e) => e.id === id);
@@ -299,7 +332,7 @@ export async function vaultUpdate(
   return entry;
 }
 
-export async function vaultDelete(id: string, masterPassword?: string | null): Promise<void> {
+export async function vaultDelete(id: string, masterPassword?: VaultUnlock): Promise<void> {
   const file = await readVault(masterPassword);
   const idx = file.entries.findIndex((e) => e.id === id);
   if (idx === -1) throw new VaultError(`No vault entry with id ${id}.`, 'VAULT_NOT_FOUND');
@@ -316,7 +349,7 @@ export async function vaultDelete(id: string, masterPassword?: string | null): P
 export async function vaultSetDefault(
   type: string,
   id: string,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<void> {
   const file = await readVault(masterPassword);
   const target = file.entries.find((e) => e.id === id && e.type === type);
@@ -329,7 +362,7 @@ export async function vaultSetDefault(
 
 export async function vaultGetDefault(
   type: string,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<VaultEntry | null> {
   const entries = await vaultGetByType(type, masterPassword);
   return entries.find((e) => e.isDefault) ?? null;
@@ -337,14 +370,14 @@ export async function vaultGetDefault(
 
 // --- User-defined types -----------------------------------------------------
 
-export async function getUserTypes(masterPassword?: string | null): Promise<UserDefinedType[]> {
+export async function getUserTypes(masterPassword?: VaultUnlock): Promise<UserDefinedType[]> {
   const file = await readVault(masterPassword);
   return file.userTypes;
 }
 
 export async function addUserType(
   type: Omit<UserDefinedType, 'id' | 'createdAt'>,
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<UserDefinedType> {
   const file = await readVault(masterPassword);
   const existing = file.userTypes.find(

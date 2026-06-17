@@ -8,6 +8,8 @@ import { runAddCommand } from './commands/add.js';
 import { runVaultCommand, type VaultCommandOptions } from './commands/vault.js';
 import { runFetchCommand, type FetchCommandOptions } from './commands/fetch.js';
 import { runKeysAdd, runKeysList, runKeysCheck, runKeysRemove } from './commands/keys.js';
+import { runDaemonCommand, type DaemonCommandOptions } from './commands/daemon.js';
+import { runWriteEnvCommand } from './commands/writeEnv.js';
 import { ui } from './ui/output.js';
 import { VERSION } from './version.js';
 
@@ -30,6 +32,7 @@ program
   .option('--no-install', 'Detect stacks but skip running install commands')
   .option('--dry-run', 'Preview what KeyForge would do without writing anything')
   .option('--json', 'Machine-readable JSON output (no prompts, no colour)')
+  .option('--no-vault-match', 'Return required env var names instead of matching them against the vault')
   .action(async (repoUrl: string | undefined, options: CloneCommandOptions) => {
     if (!repoUrl) {
       program.help();
@@ -48,6 +51,7 @@ program
   .option('--no-install', 'Detect stacks but skip running install commands')
   .option('--dry-run', 'Preview what KeyForge would do without writing anything')
   .option('--json', 'Machine-readable JSON output (no prompts, no colour)')
+  .option('--no-vault-match', 'Return required env var names instead of matching them against the vault')
   .action(async (repoUrl: string, options: CloneCommandOptions) => {
     await runCloneCommand(repoUrl, options);
   });
@@ -62,6 +66,7 @@ program
   .option('--no-env', 'Skip .env injection (only run installs)')
   .option('--dry-run', 'Preview what KeyForge would do without writing anything')
   .option('--json', 'Machine-readable JSON output (no prompts, no colour)')
+  .option('--no-vault-match', 'Return required env var names instead of matching them against the vault')
   .action(async (pathArg: string | undefined, options: RunCommandOptions) => {
     await runRunCommand(pathArg, options);
   });
@@ -128,6 +133,28 @@ keys
   .description('Remove a stored API key by env var name')
   .action(async (name: string | undefined) => {
     await runKeysRemove(name);
+  });
+
+// `kf daemon` — start the long-lived vault daemon (Phase 4). Reads the master
+// password from stdin (never argv) and serves vault ops over a local socket.
+program
+  .command('daemon')
+  .description('Start the background vault daemon (reads the master password from stdin)')
+  .option('--socket <path>', 'Override the default socket/pipe path')
+  .action(async (options: DaemonCommandOptions) => {
+    await runDaemonCommand(options);
+  });
+
+// `kf write-env` — write .env from a name→value payload read on stdin (Phase 4).
+// Values are NEVER accepted as arguments; the variadic positional exists only to
+// detect and reject a leaked value.
+program
+  .command('write-env')
+  .description('Write a project .env from a JSON name→value payload on stdin (GUI/automation)')
+  .argument('[args...]', 'Unused — the payload is read from stdin; arguments are rejected')
+  .option('--json', 'Machine-readable JSON output (always on for this command)')
+  .action(async (args: string[]) => {
+    await runWriteEnvCommand(args);
   });
 
 async function main(): Promise<void> {

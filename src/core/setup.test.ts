@@ -127,3 +127,49 @@ test('no resolver: declared example names are returned unresolved', async () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('noVaultMatch: resolver is ignored, names returned unresolved, no .env written', async () => {
+  const dir = fixture();
+  try {
+    let resolverCalled = false;
+    const result = await runSetup({
+      ...baseOptions(dir),
+      noVaultMatch: true,
+      // A resolver IS supplied — noVaultMatch must take precedence and skip it.
+      resolveEnvVars: async (exampleFile, names) => {
+        resolverCalled = true;
+        return stubResolver()(exampleFile, names);
+      },
+    });
+    assert.equal(resolverCalled, false, 'noVaultMatch must not invoke the vault resolver');
+    assert.deepEqual(result.unresolvedEnvVars, ['OPENAI_API_KEY', 'STRIPE_KEY']);
+    assert.equal(result.envResult, null);
+    assert.equal(existsSync(path.join(dir, '.env')), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('noVaultMatch dry-run: preview lists every declared var as would-prompt', async () => {
+  const dir = fixture();
+  try {
+    const result = await runSetup({
+      ...baseOptions(dir),
+      dryRun: true,
+      noVaultMatch: true,
+      resolveEnvVars: stubResolver(),
+    });
+    const p = result.dryRunPreview;
+    assert.ok(p);
+    assert.deepEqual(
+      p.envVars,
+      [
+        { name: 'OPENAI_API_KEY', source: 'would-prompt' },
+        { name: 'STRIPE_KEY', source: 'would-prompt' },
+      ],
+    );
+    assert.equal(existsSync(path.join(dir, '.env')), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

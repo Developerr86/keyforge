@@ -33,6 +33,7 @@ export interface CloneCommandOptions {
   install?: boolean; // commander sets `false` for --no-install
   dryRun?: boolean;
   json?: boolean;
+  vaultMatch?: boolean; // commander sets `false` for --no-vault-match
 }
 
 function providerLabel(id: string | null): string {
@@ -73,6 +74,7 @@ async function cloneFlow(
 
   const repoName = repoNameFromUrl(repoUrl);
   const noInstall = options.install === false;
+  const noVaultMatch = options.vaultMatch === false;
   const explicitOpen = resolveOpenTarget(options.open);
 
   // --- Destination ---
@@ -104,8 +106,9 @@ async function cloneFlow(
       json,
       noInstall,
       noEnv: false,
+      noVaultMatch,
       openIn: explicitOpen,
-      resolveEnvVars: makeEnvResolver({ dest, json, dryRun: true }),
+      resolveEnvVars: noVaultMatch ? undefined : makeEnvResolver({ dest, json, dryRun: true }),
     });
     const preview = result.dryRunPreview!;
     preview.cloneStep = {
@@ -177,11 +180,12 @@ async function cloneFlow(
       json,
       noInstall,
       noEnv: false,
+      noVaultMatch,
       openIn: json ? (explicitOpen ?? 'none') : explicitOpen,
       stacks,
       pythonStrategy,
       pythonEnvName,
-      resolveEnvVars: makeEnvResolver({ dest, json, dryRun: false }),
+      resolveEnvVars: noVaultMatch ? undefined : makeEnvResolver({ dest, json, dryRun: false }),
     },
     buildInteractiveHooks({ json, onAfterInstall: () => renderKeysReport(keyResult) }),
   );
@@ -197,6 +201,7 @@ async function cloneFlow(
       stacks: stacksJson(result.stacks, pythonStrategy ?? 'venv'),
       installResults: installResultsJson(result.installResults, pythonStrategy ?? 'venv'),
       env: envJson(result.envResult, { includeMergeMode: false }),
+      unresolvedEnvVars: result.unresolvedEnvVars,
       warnings: result.warnings,
       dryRun: false,
     });

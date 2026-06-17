@@ -2,6 +2,7 @@
 // Used by the upgraded `kf clone` pipeline to auto-inject known values.
 
 import * as store from './store.js';
+import type { VaultUnlock } from './store.js';
 import { findProviderByEnvName, detectProviderByName } from '../core/providers.js';
 import type { MatchResult, MatchType, VaultEntry } from '../shared/types.js';
 
@@ -27,7 +28,7 @@ function noMatch(envVarName: string): MatchResult {
  */
 export async function matchEnvVars(
   envVarNames: string[],
-  masterPassword?: string | null,
+  masterPassword?: VaultUnlock,
 ): Promise<MatchResult[]> {
   const all = await store.vaultList(undefined, masterPassword);
   const results: MatchResult[] = [];

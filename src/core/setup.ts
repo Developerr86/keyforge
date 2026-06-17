@@ -111,7 +111,10 @@ async function buildDryRunPreview(
   if (!options.noEnv) {
     const example = readEnvExampleNames(options.projectDir);
     if (example.file && example.names.length > 0) {
-      if (options.resolveEnvVars) {
+      if (options.noVaultMatch) {
+        // GUI flow: surface the declared names, don't match them here.
+        envVars = example.names.map((name) => ({ name, source: 'would-prompt' as const }));
+      } else if (options.resolveEnvVars) {
         const resolution = await options.resolveEnvVars(example.file, example.names);
         if (resolution) envVars = resolution.previewVars;
       } else {
@@ -179,7 +182,12 @@ export async function runSetup(options: SetupOptions, hooks: SetupHooks = {}): P
   if (!options.noEnv) {
     const example = readEnvExampleNames(options.projectDir);
     if (example.file && example.names.length > 0) {
-      if (options.resolveEnvVars) {
+      if (options.noVaultMatch) {
+        // GUI flow (§6): hand the declared names back unresolved. The caller
+        // resolves them against the vault (via the daemon) and writes `.env`
+        // itself with `kf write-env`. We deliberately write nothing here.
+        unresolvedEnvVars = example.names;
+      } else if (options.resolveEnvVars) {
         const resolution = await options.resolveEnvVars(example.file, example.names);
         if (resolution) {
           const write = await writeEnv(options.projectDir, resolution.resolved);

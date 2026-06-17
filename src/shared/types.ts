@@ -261,6 +261,14 @@ export interface SetupOptions {
   /** Skip the env injection step. */
   noEnv: boolean;
   /**
+   * Skip vault matching: detect `.env.example` names but do not resolve them
+   * against the vault or write `.env`. The declared names come back in
+   * {@link SetupResult.unresolvedEnvVars} for the caller (the GUI) to resolve
+   * via the daemon and write with `kf write-env`. Phase 4 §6. Additive — when
+   * unset, the Phase 3 behaviour is unchanged.
+   */
+  noVaultMatch?: boolean;
+  /**
    * Where to open the project after setup. Omit to defer the choice to the
    * CLI's `resolveOpenTarget` hook (so the prompt keeps its end-of-flow spot).
    */
@@ -348,3 +356,77 @@ export interface DryRunPreview {
 export type JsonOutput<T> =
   | ({ ok: true } & T)
   | { ok: false; error: { code: string; message: string } };
+
+// ---------------------------------------------------------------------------
+// Phase 4 — Daemon protocol (kf daemon ↔ GUI, see KEYFORGE_PHASE4 §5/§6)
+// ---------------------------------------------------------------------------
+
+/**
+ * Vault operations the daemon serves over its local socket. Every op maps 1:1
+ * to an existing vault function — the daemon adds no new vault logic, it only
+ * holds the derived key across calls (Phase 4 Rule 2).
+ */
+export type DaemonOp =
+  | 'vault.list' // payload: { category?: VaultCategory } → DaemonEntryView[] (no values)
+  | 'vault.get' // payload: { id: string } → DaemonEntryView | null (no value)
+  | 'vault.show' // payload: { id: string } → { value: string } (decrypted)
+  | 'vault.add' // payload: Omit<VaultEntry,'id'|'addedAt'> → DaemonEntryView
+  | 'vault.update' // payload: { id: string; patch: Partial<VaultEntry> } → DaemonEntryView
+  | 'vault.delete' // payload: { id: string } → { id: string }
+  | 'vault.setDefault' // payload: { type: string; id: string } → { type, id }
+  | 'vault.matchEnvVars' // payload: { envVarNames: string[] } → DaemonMatchView[]
+  | 'vault.validateKey' // payload: { id: string } → ValidationResult
+  | 'vault.classify' // payload: { name: string; value: string } → ClassificationResult
+  | 'shutdown'; // payload: {} → { stopped: true }
+
+/** One request line on the daemon socket. */
+export interface DaemonRequest {
+  /** Client-generated id, echoed back so responses can be matched out of order. */
+  id: string;
+  op: DaemonOp;
+  payload?: unknown;
+}
+
+/** One response line on the daemon socket. */
+export interface DaemonResponse {
+  id: string;
+  ok: boolean;
+  /** Present when ok === true. */
+  result?: unknown;
+  /** Present when ok === false. */
+  error?: { code: string; message: string };
+}
+
+/**
+ * A vault entry as exposed over the daemon socket. Deliberately omits `value`
+ * — only `vault.show` ever returns a decrypted value (Security Rule 4).
+ */
+export interface DaemonEntryView {
+  id: string;
+  category: VaultCategory;
+  type: string;
+  name: string | null;
+  envVarName: string;
+  provider: string | null;
+  isDefault: boolean;
+  isMachineLocal: boolean;
+  addedAt: string;
+  lastValidated: string | null;
+  isValid: boolean | null;
+  tags: string[];
+}
+
+/**
+ * The result of matching one declared env var name against the vault. Carries
+ * the resolved `value` for a match because the GUI clone flow (§6) hands these
+ * straight to `kf write-env`; only matched entries include it.
+ */
+export interface DaemonMatchView {
+  envVarName: string;
+  matched: boolean;
+  matchType: MatchType;
+  ambiguous: boolean;
+  entry: DaemonEntryView | null;
+  /** The resolved value for a matched entry; null when unmatched. */
+  value: string | null;
+}

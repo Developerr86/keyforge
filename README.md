@@ -12,7 +12,20 @@ kf https://github.com/owner/repo
 
 It asks where to clone, clones the repo, detects the tech stack(s), installs the dependencies, and then **fills in `.env` from your encrypted vault** — auto-injecting keys you've used before and prompting only for the ones it's never seen.
 
-> **Status:** Phase 3 complete (v0.3.0). On top of the encrypted vault, KeyForge now sets up **already-cloned projects** with `kf run`, previews any action with `--dry-run`, and speaks **`--json`** for scripting and the upcoming GUI. All vault data stays on your machine — no cloud, no telemetry.
+> **Status:** Phase 4 complete (v0.4.0). KeyForge now ships a **desktop GUI** (a lightweight Tauri app) on top of the same Core Engine + vault, backed by a `kf daemon` that unlocks the vault once per session. All vault data stays on your machine — no cloud, no telemetry.
+
+---
+
+## What's new in v4 — the desktop app
+
+The CLI is still the single source of truth; the GUI is a visual face over the exact same logic (it shells out to `kf --json` and a local vault daemon — no reimplemented crypto or detection).
+
+- 🖥️ **Tauri desktop app** (`gui/`) — ~10–20MB, native OS webview, not a 150MB Electron bundle.
+- 🔓 **Unlock once per launch** — a new `kf daemon` holds the *derived* key (never the password) in memory and serves vault operations over a **local-only** socket (Unix domain socket / Windows named pipe), so you type your master password once.
+- 🧙 **Clone Wizard** — paste a URL (or accept the clipboard banner), pick a folder, and watch detect → install → fill-`.env` happen, with matched keys auto-injected and a per-field form (with "save to vault") for the rest.
+- 🗂️ **Visual vault** — browse by category, reveal masked values on demand, validate keys, set defaults, add/edit/delete.
+- 📋 **Clipboard detection** — copy a GitHub/GitLab/Bitbucket URL and the dashboard offers to clone it.
+- 🛠️ Two additive CLI commands power the GUI and scripting: **`kf write-env`** (writes `.env` from a name→value payload on stdin) and **`kf <clone|run> --no-vault-match`** (returns the required env var names instead of resolving them).
 
 ---
 
@@ -178,6 +191,21 @@ npm link        # makes `kf` and `keyforge` available globally
 
 Undo the global link anytime with `npm unlink -g keyforge`. Run the test suite with `npm test`.
 
+### Desktop app (Tauri)
+
+The GUI lives in `gui/` and depends on the built CLI. It additionally needs the **Rust toolchain** (`rustup`), the platform webview (WebView2 on Windows, WebKitGTK on Linux — preinstalled on macOS), and a C/C++ build toolchain.
+
+```bash
+# from the repo root, with the CLI already built (npm run build)
+npm link                       # so the app can find `kf` (or set KEYFORGE_CLI)
+cd gui
+npm install
+npm run tauri dev              # run the app in development
+npm run tauri build            # produce an installer (e.g. NSIS .exe on Windows)
+```
+
+The app never reimplements vault or detection logic — it calls the same `kf` CLI and a local `kf daemon`.
+
 ---
 
 ## Supported stacks
@@ -249,7 +277,7 @@ KeyForge is built in phases:
 - **Phase 1 — CLI MVP** ✅ — clone, detect, install, report required keys.
 - **Phase 2 — Keychain Core** ✅ — encrypted local vault; classify/store/validate; auto-inject `.env` on clone; `add` / `fetch` / `vault` / `keys`.
 - **Phase 3 — Polish + Integration** ✅ — `kf run` for already-local projects, `--dry-run`, `--json`, machine-local path warning, Python not-on-path probing. *(Profiles and optional `.keyforge.json` project config deferred to a later pass.)*
-- **Phase 4 — GUI** — an Electron desktop app wrapping the same Core Engine + Vault (will call the CLI with `--json`).
+- **Phase 4 — GUI** ✅ — a **Tauri** desktop app (`gui/`) wrapping the same Core Engine + Vault, talking to the CLI via `--json` and a local `kf daemon`. *(Tauri replaces the originally-planned Electron — same React/TS frontend, a fraction of the footprint.)*
 - **Phase 5 — AI Agent Layer** *(future)* — read setup docs to fill gaps detection can't.
 
 See [`KEYFORGE_PLAN.md`](./KEYFORGE_PLAN.md) for the full design document.
