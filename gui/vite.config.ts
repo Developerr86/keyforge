@@ -9,6 +9,11 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    // Don't let Vite's file watcher follow the Rust build dir — watching
+    // target/ races Cargo's writes and crashes the dev server (EBUSY) on Windows.
+    watch: {
+      ignored: ['**/src-tauri/**'],
+    },
   },
   build: {
     target: 'es2021',

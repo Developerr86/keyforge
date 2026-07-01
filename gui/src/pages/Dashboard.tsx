@@ -6,8 +6,15 @@ import { vaultList } from '../api/vault';
 import { getCloneHistory, type HistoryEntry } from '../api/history';
 import type { DaemonEntryView, VaultCategory } from '../types';
 import { ClipboardBanner } from '../components/ClipboardBanner';
+import { Key, Link, User, Settings, FolderOpen } from 'lucide-react';
 
-const CATEGORIES: VaultCategory[] = ['api-keys', 'urls', 'ids', 'config', 'paths'];
+const CATEGORIES: { id: VaultCategory; icon: React.ReactNode }[] = [
+  { id: 'api-keys', icon: <Key size={16} /> },
+  { id: 'urls', icon: <Link size={16} /> },
+  { id: 'ids', icon: <User size={16} /> },
+  { id: 'config', icon: <Settings size={16} /> },
+  { id: 'paths', icon: <FolderOpen size={16} /> },
+];
 
 export function Dashboard({ onClone }: { onClone: (url?: string) => void }) {
   const [entries, setEntries] = useState<DaemonEntryView[]>([]);
@@ -24,10 +31,6 @@ export function Dashboard({ onClone }: { onClone: (url?: string) => void }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const counts = CATEGORIES.map((c) => ({
-    category: c,
-    n: entries.filter((e) => e.category === c).length,
-  }));
   const needCheck = entries.filter((e) => e.category === 'api-keys' && e.isValid === null).length;
 
   return (
@@ -47,22 +50,33 @@ export function Dashboard({ onClone }: { onClone: (url?: string) => void }) {
           <p className="muted">Loading…</p>
         ) : (
           <>
-            <div className="stat-row">
-              <div className="stat">
-                <div className="stat-n">{entries.length}</div>
-                <div className="stat-l">total entries</div>
+            <div className="vault-health-content">
+              <div className="hero-stat">
+                <div className="hero-stat-n">{entries.length}</div>
+                <div className="hero-stat-l">Total Entries</div>
               </div>
-              {counts.map((c) => (
-                <div className="stat" key={c.category}>
-                  <div className="stat-n">{c.n}</div>
-                  <div className="stat-l">{c.category}</div>
-                </div>
-              ))}
+              <div className="stat-divider" />
+              <div className="stat-tiles">
+                {CATEGORIES.map((c) => {
+                  const count = entries.filter((e) => e.category === c.id).length;
+                  return (
+                    <div 
+                      className="stat-tile" 
+                      key={c.id} 
+                    >
+                      <div className="stat-tile-top">
+                        <span className="stat-tile-icon">{c.icon}</span>
+                        <span className="stat-tile-n">{count}</span>
+                      </div>
+                      <div className="stat-tile-l">{c.id}</div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
             {needCheck > 0 && (
               <p className="muted">
-                {needCheck} API key{needCheck === 1 ? '' : 's'} ha
-                {needCheck === 1 ? 's' : 've'} never been validated — check them in the Vault.
+                {needCheck} API key{needCheck === 1 ? '' : 's'} ha{needCheck === 1 ? 's' : 've'} never been validated — check them in the Vault.
               </p>
             )}
           </>
@@ -72,7 +86,11 @@ export function Dashboard({ onClone }: { onClone: (url?: string) => void }) {
       <section className="card">
         <h2>Recent clones</h2>
         {history.length === 0 ? (
-          <p className="muted">No clones yet. Clone a repo to get started.</p>
+          <div className="empty-state">
+            <button className="btn ghost" onClick={() => onClone()}>
+              Clone a repo to get started
+            </button>
+          </div>
         ) : (
           <ul className="history">
             {history.slice(0, 8).map((h, i) => (

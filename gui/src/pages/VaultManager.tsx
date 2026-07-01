@@ -3,6 +3,7 @@
 // classify-then-confirm flow as `kf add`. Everything routes through the daemon.
 
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   vaultAdd,
   vaultClassify,
@@ -11,6 +12,7 @@ import {
   vaultSetDefault,
   vaultUpdate,
   vaultValidate,
+  vaultScanEnv,
   type DaemonError,
 } from '../api/vault';
 import type {
@@ -19,9 +21,13 @@ import type {
   NewVaultEntry,
   ValidationResult,
   VaultCategory,
+  DaemonScanEnvView,
 } from '../types';
 import { MaskedValue } from '../components/MaskedValue';
 import { ValidityBadge } from '../components/ValidityBadge';
+import { CustomSelect } from '../components/CustomSelect';
+import { FetchReviewModal } from '../components/FetchReviewModal';
+import { open } from '@tauri-apps/plugin-dialog';
 
 const CATEGORIES: VaultCategory[] = ['api-keys', 'urls', 'ids', 'config', 'paths'];
 const VALIDATABLE = new Set(['openai', 'anthropic', 'github']);
@@ -32,6 +38,8 @@ export function VaultManager() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [validatingAll, setValidatingAll] = useState(false);
+  const [scannedVars, setScannedVars] = useState<DaemonScanEnvView[] | null>(null);
+  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -68,16 +76,42 @@ export function VaultManager() {
     }
   }
 
+  async function handleFetch() {
+    try {
+      const selectedPath = await open({
+        directory: true,
+        multiple: false,
+        title: 'Select a project directory to scan',
+      });
+      if (!selectedPath || typeof selectedPath !== 'string') return;
+      setFetching(true);
+      setError(null);
+      const res = await vaultScanEnv(selectedPath);
+      if (res.classified.length === 0) {
+        window.alert('No variables found in ' + selectedPath);
+        return;
+      }
+      setScannedVars(res.classified);
+    } catch (e) {
+      setError((e as DaemonError)?.message ?? 'Fetch failed');
+    } finally {
+      setFetching(false);
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-head">
         <h1>Vault</h1>
         <div className="head-actions">
           {activeCat === 'api-keys' && (
-            <button className="btn" onClick={validateAll} disabled={validatingAll}>
+            <button className="btn" onClick={validateAll} disabled={validatingAll || fetching}>
               {validatingAll ? 'Validating…' : 'Validate all'}
             </button>
           )}
+          <button className="btn" onClick={handleFetch} disabled={fetching}>
+            {fetching ? 'Scanning…' : 'Fetch from directory'}
+          </button>
           <button className="btn primary" onClick={() => setAdding(true)}>
             Add entry
           </button>
@@ -158,6 +192,17 @@ export function VaultManager() {
           onClose={() => setAdding(false)}
           onAdded={async () => {
             setAdding(false);
+            await refresh();
+          }}
+        />
+      )}
+
+      {scannedVars && (
+        <FetchReviewModal
+          scannedVars={scannedVars}
+          onClose={() => setScannedVars(null)}
+          onImported={async () => {
+            setScannedVars(null);
             await refresh();
           }}
         />
@@ -354,7 +399,7 @@ function AddEntryModal({ onClose, onAdded }: { onClose: () => void; onAdded: () 
     }
   }
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="detail-head">
@@ -396,13 +441,11 @@ function AddEntryModal({ onClose, onAdded }: { onClose: () => void; onAdded: () 
         <div className="two-col">
           <label className="fld">
             Category
-            <select value={category} onChange={(e) => setCategory(e.target.value as VaultCategory)}>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            <CustomSelect 
+              value={category} 
+              onChange={(val) => setCategory(val as VaultCategory)}
+              options={CATEGORIES.map(c => ({ label: c, value: c }))}
+            />
           </label>
           <label className="fld">
             Type
@@ -423,6 +466,7 @@ function AddEntryModal({ onClose, onAdded }: { onClose: () => void; onAdded: () 
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

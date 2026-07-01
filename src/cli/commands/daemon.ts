@@ -68,8 +68,7 @@ export async function runDaemonCommand(options: DaemonCommandOptions): Promise<v
     }
   } catch (err) {
     emit({ ok: false, error: errorOf(err, 'VAULT') });
-    process.exitCode = 1;
-    return;
+    process.exit(1);
   }
 
   // 2. Derive the key and verify it by attempting a read.
@@ -79,8 +78,7 @@ export async function runDaemonCommand(options: DaemonCommandOptions): Promise<v
     await store.vaultList(undefined, { derivedKey }); // throws VaultLockError on a wrong password
   } catch (err) {
     emit({ ok: false, error: errorOf(err, 'VAULT_LOCK') });
-    process.exitCode = 1;
-    return;
+    process.exit(1);
   }
 
   // 3. Start listening, then announce.
@@ -93,8 +91,7 @@ export async function runDaemonCommand(options: DaemonCommandOptions): Promise<v
     });
   } catch (err) {
     emit({ ok: false, error: errorOf(err, 'DAEMON_ERROR') });
-    process.exitCode = 1;
-    return;
+    process.exit(1);
   }
 
   emit({ ok: true, socket: handle.socketPath, pid: process.pid });

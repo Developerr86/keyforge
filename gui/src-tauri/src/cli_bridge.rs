@@ -9,6 +9,14 @@
 // (daemon_client.rs) so the vault stays unlocked once per launch.
 
 use std::io::Write;
+use std::io::{BufRead, BufReader};
+use tauri::{Window, Emitter};
+
+#[derive(Clone, serde::Serialize)]
+struct CliLogPayload {
+    stream: String,
+    text: String,
+}
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use serde_json::Value;
@@ -152,6 +160,25 @@ pub fn vault_exists() -> bool {
     dir.join("vault.enc").exists() && dir.join("config.json").exists()
 }
 
+/// Checks if the existing vault is protected by a master password (rather than
+/// the machine key fallback). Reads config.json.
+#[tauri::command]
+pub fn is_master_password_set() -> bool {
+    let dir = match std::env::var("KEYFORGE_CONFIG_DIR") {
+        Ok(d) if !d.trim().is_empty() => PathBuf::from(d),
+        _ => default_config_dir(),
+    };
+    let config_path = dir.join("config.json");
+    if let Ok(content) = std::fs::read_to_string(&config_path) {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
+            if let Some(encryption) = json.get("encryption").and_then(|v| v.as_str()) {
+                return encryption == "password";
+            }
+        }
+    }
+    false
+}
+
 /// Mirrors store.ts baseDir(): `~/.config/keyforge`.
 fn default_config_dir() -> PathBuf {
     let home = std::env::var("HOME")
@@ -230,4 +257,131 @@ pub fn cli_version() -> Result<Value, String> {
         .map_err(|e| format!("failed to launch the KeyForge CLI ({}): {e}", inv.program))?;
     let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
     Ok(serde_json::json!({ "version": version }))
+}
+
+/// Run `kf vault-reset --json`
+#[tauri::command]
+pub async fn vault_reset() -> Result<Value, String> {
+    run_kf_async(vec!["vault-reset".into(), "--json".into()], None).await
+}
+
+#[tauri::command]
+pub async fn run_gh_cmd(args: Vec<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cmd = Command::new("gh");
+        cmd.args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(_) => return Err("GH_CLI_NOT_INSTALLED".into()),
+        };
+
+        let output = match child.wait_with_output() {
+            Ok(o) => o,
+            Err(e) => return Err(e.to_string()),
+        };
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+            return Err(stderr);
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let trimmed = stdout.trim();
+        match serde_json::from_str::<Value>(trimmed) {
+            Ok(val) => Ok(val),
+            Err(_) => Ok(Value::String(trimmed.to_string())),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn clone_repo_stream(
+    window: Window,
+    repo_url: String,
+    dest: String,
+    install: bool,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let inv = resolve_cli();
+        let mut full = inv.base_args.clone();
+        full.extend_from_slice(&[
+            "clone".into(),
+            repo_url,
+            "--json".into(),
+            "--no-vault-match".into(),
+            "--dest".into(),
+            dest,
+        ]);
+        if !install {
+            full.push("--no-install".into());
+        }
+
+        let mut cmd = Command::new(&inv.program);
+        cmd.args(&full)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("failed to launch CLI: {e}"))?;
+
+        let stdout = child.stdout.take().ok_or("failed to open stdout")?;
+        let stderr = child.stderr.take().ok_or("failed to open stderr")?;
+
+        let window_err = window.clone();
+        let err_thread = std::thread::spawn(move || {
+            let reader = BufReader::new(stderr);
+            for line_res in reader.lines() {
+                if let Ok(line) = line_res {
+                    let _ = window_err.emit("cli-log", CliLogPayload {
+                        stream: "stderr".into(),
+                        text: line,
+                    });
+                }
+            }
+        });
+
+        let window_out = window.clone();
+        let out_thread = std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            let mut buf = String::new();
+            for line_res in reader.lines() {
+                if let Ok(line) = line_res {
+                    buf.push_str(&line);
+                    buf.push('\n');
+                    let _ = window_out.emit("cli-log", CliLogPayload {
+                        stream: "stdout".into(),
+                        text: line,
+                    });
+                }
+            }
+            buf
+        });
+
+        let status = child.wait().map_err(|e| format!("failed to wait for child: {e}"))?;
+        let _ = err_thread.join();
+        let stdout_content = out_thread.join().map_err(|_| "stdout reader panicked")?;
+
+        if !status.success() {
+            return Err(format!(
+                "CLI failed with exit code {:?}",
+                status.code()
+            ));
+        }
+
+        let trimmed = stdout_content.trim();
+        if trimmed.is_empty() {
+            return Err("CLI returned no output".into());
+        }
+
+        serde_json::from_str::<Value>(trimmed)
+            .map_err(|e| format!("could not parse CLI JSON: {e}; stdout was: {trimmed}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

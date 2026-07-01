@@ -377,6 +377,9 @@ export type DaemonOp =
   | 'vault.matchEnvVars' // payload: { envVarNames: string[] } → DaemonMatchView[]
   | 'vault.validateKey' // payload: { id: string } → ValidationResult
   | 'vault.classify' // payload: { name: string; value: string } → ClassificationResult
+  | 'vault.changeMasterPassword' // payload: { newPassword: string } → { success: true }
+  | 'vault.disableMasterPassword' // payload: {} → { success: true }
+  | 'vault.scanEnv' // payload: { dir: string } → { scannedFiles: string[], classified: DaemonScanEnvView[] }
   | 'shutdown'; // payload: {} → { stopped: true }
 
 /** One request line on the daemon socket. */
@@ -429,4 +432,19 @@ export interface DaemonMatchView {
   entry: DaemonEntryView | null;
   /** The resolved value for a matched entry; null when unmatched. */
   value: string | null;
+}
+
+/**
+ * Result of scanning an env file, meant for the GUI review modal.
+ * Includes the value so the GUI can eventually submit it for import.
+ */
+export interface DaemonScanEnvView {
+  name: string;
+  value: string;
+  category: VaultCategory;
+  type: string;
+  confidence: Confidence;
+  isSecret: boolean;
+  isMachineLocal: boolean;
+  alreadyInVault: boolean;
 }

@@ -338,3 +338,14 @@ function printList(entries: VaultEntry[]): void {
     );
   }
 }
+
+export async function runVaultResetCommand(): Promise<void> {
+  try {
+    store.resetVault();
+    emitJson({ ok: true, command: 'vault-reset' });
+  } catch (err) {
+    const { code, message } = envelopeFromError(err, 'VAULT');
+    emitJson(errorEnvelope(code, message));
+    process.exitCode = 1;
+  }
+}

@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useSettings } from '../state/settings';
+import { Download } from 'lucide-react';
 
 export function ClipboardBanner({ onClone }: { onClone: (url: string) => void }) {
   const { settings } = useSettings();
@@ -24,7 +25,7 @@ export function ClipboardBanner({ onClone }: { onClone: (url: string) => void })
 
   return (
     <div className="banner">
-      <span className="banner-icon">⤓</span>
+      <span className="banner-icon"><Download size={18} /></span>
       <div className="banner-body">
         <strong>Repo URL detected</strong>
         <span className="muted ellipsis">{url}</span>

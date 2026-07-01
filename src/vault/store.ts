@@ -19,7 +19,7 @@ import {
   randomBytes,
   randomUUID,
 } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
@@ -215,6 +215,58 @@ export async function initVault(masterPassword: string | null): Promise<void> {
 }
 
 // --- Read / write the whole file -------------------------------------------
+
+/**
+ * Change the master password. Decrypts the vault using the old unlock token,
+ * derives a new key from the new password, and re-encrypts. 
+ * Returns the new derivedKey for callers (like the daemon) to hold.
+ */
+export async function changeMasterPassword(
+  newPassword: string,
+  oldMasterPassword?: VaultUnlock,
+): Promise<{ derivedKey: Buffer }> {
+  const file = await readVault(oldMasterPassword);
+  
+  // Enforce password mode for the new key
+  const mode: EncryptionMode = 'password';
+  const newKey = deriveKey(mode, newPassword);
+  
+  const blob = encrypt(JSON.stringify(file), newKey);
+  writeFileSync(paths().vault, blob, { mode: 0o600 });
+  lockDown(paths().vault);
+  writeConfig({ version: 2, encryption: mode });
+  
+  return { derivedKey: newKey };
+}
+
+/**
+ * Remove the master password completely, falling back to machine-key encryption.
+ */
+export async function disableMasterPassword(
+  oldMasterPassword?: VaultUnlock,
+): Promise<{ derivedKey: Buffer }> {
+  const file = await readVault(oldMasterPassword);
+  
+  const mode: EncryptionMode = 'machine';
+  const newKey = deriveKey(mode, null);
+  
+  const blob = encrypt(JSON.stringify(file), newKey);
+  writeFileSync(paths().vault, blob, { mode: 0o600 });
+  lockDown(paths().vault);
+  writeConfig({ version: 2, encryption: mode });
+  
+  return { derivedKey: newKey };
+}
+
+/**
+ * Reset the vault by securely deleting the vault, config, and salt files.
+ */
+export function resetVault(): void {
+  const p = paths();
+  if (existsSync(p.vault)) rmSync(p.vault);
+  if (existsSync(p.config)) rmSync(p.config);
+  if (existsSync(p.salt)) rmSync(p.salt);
+}
 
 async function readVault(masterPassword?: VaultUnlock): Promise<VaultFile> {
   const config = readConfig();

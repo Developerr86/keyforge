@@ -41,6 +41,17 @@ export interface ClassificationResult {
   reasoning: string;
 }
 
+export interface DaemonScanEnvView {
+  name: string;
+  value: string;
+  category: VaultCategory;
+  type: string;
+  confidence: Confidence;
+  isSecret: boolean;
+  isMachineLocal: boolean;
+  alreadyInVault: boolean;
+}
+
 export interface ValidationResult {
   isValid: boolean;
   reason: string | null;

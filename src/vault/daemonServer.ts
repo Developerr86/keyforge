@@ -21,6 +21,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync, unlinkSync, chmodSync } from 'node:fs';
+import { readProjectEnvFiles } from '../core/envFiles.js';
 import { classifyVar } from './classify.js';
 import { matchEnvVars } from './match.js';
 import { validateKey, canValidate } from './validate.js';
@@ -187,6 +188,44 @@ export async function dispatch(req: DaemonRequest, unlock: VaultUnlock): Promise
       const name = typeof p.name === 'string' ? p.name : '';
       const value = typeof p.value === 'string' ? p.value : '';
       return classifyVar(name, value);
+    }
+    case 'vault.scanEnv': {
+      const p = asObject(req.payload);
+      const dir = requireString(p, 'dir');
+      const scan = readProjectEnvFiles(dir);
+      
+      const classified = [];
+      for (const v of scan.vars) {
+        const cls = classifyVar(v.name, v.value);
+        const existing = await store.vaultGetByEnvName(v.name, unlock);
+        classified.push({
+          name: v.name,
+          value: v.value,
+          category: cls.category,
+          type: cls.type,
+          confidence: cls.confidence,
+          isSecret: cls.isSecret,
+          isMachineLocal: cls.isMachineLocal,
+          alreadyInVault: existing.length > 0,
+        });
+      }
+      return { scannedFiles: scan.files, classified };
+    }
+    case 'vault.changeMasterPassword': {
+      const p = asObject(req.payload);
+      const newPassword = requireString(p, 'newPassword');
+      const result = await store.changeMasterPassword(newPassword, unlock);
+      if (typeof unlock === 'object' && unlock !== null && 'derivedKey' in unlock) {
+        unlock.derivedKey = result.derivedKey;
+      }
+      return { success: true };
+    }
+    case 'vault.disableMasterPassword': {
+      const result = await store.disableMasterPassword(unlock);
+      if (typeof unlock === 'object' && unlock !== null && 'derivedKey' in unlock) {
+        unlock.derivedKey = result.derivedKey;
+      }
+      return { success: true };
     }
     case 'shutdown':
       return { stopped: true };

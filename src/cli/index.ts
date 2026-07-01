@@ -5,7 +5,7 @@ import { Command } from 'commander';
 import { runCloneCommand, type CloneCommandOptions } from './commands/clone.js';
 import { runRunCommand, type RunCommandOptions } from './commands/run.js';
 import { runAddCommand } from './commands/add.js';
-import { runVaultCommand, type VaultCommandOptions } from './commands/vault.js';
+import { runVaultCommand, runVaultResetCommand, type VaultCommandOptions } from './commands/vault.js';
 import { runFetchCommand, type FetchCommandOptions } from './commands/fetch.js';
 import { runKeysAdd, runKeysList, runKeysCheck, runKeysRemove } from './commands/keys.js';
 import { runDaemonCommand, type DaemonCommandOptions } from './commands/daemon.js';
@@ -92,6 +92,15 @@ program
   .option('--json', 'Machine-readable JSON output (no values, no prompts)')
   .action(async (category: string | undefined, options: VaultCommandOptions) => {
     await runVaultCommand(category, options);
+  });
+
+// `kf vault-reset` — internal command to reset the vault.
+program
+  .command('vault-reset')
+  .description('Reset the vault (deletes all data)')
+  .option('--json', 'Machine-readable JSON output')
+  .action(async () => {
+    await runVaultResetCommand();
   });
 
 // `kf fetch` — scan the current project's env files and import into the vault.

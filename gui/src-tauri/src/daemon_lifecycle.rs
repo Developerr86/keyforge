@@ -282,3 +282,26 @@ pub fn vault_classify(
 ) -> Result<Value, ErrPayload> {
     vault_call(&state, "vault.classify", json!({ "name": name, "value": value }))
 }
+
+#[tauri::command]
+pub fn vault_change_master_password(
+    state: tauri::State<DaemonState>,
+    new_password: String,
+) -> Result<Value, ErrPayload> {
+    vault_call(&state, "vault.changeMasterPassword", json!({ "newPassword": new_password }))
+}
+
+#[tauri::command]
+pub fn vault_disable_master_password(
+    state: tauri::State<DaemonState>,
+) -> Result<Value, ErrPayload> {
+    vault_call(&state, "vault.disableMasterPassword", json!({}))
+}
+
+#[tauri::command]
+pub fn vault_scan_env(
+    state: tauri::State<DaemonState>,
+    dir: String,
+) -> Result<Value, ErrPayload> {
+    vault_call(&state, "vault.scanEnv", json!({ "dir": dir }))
+}

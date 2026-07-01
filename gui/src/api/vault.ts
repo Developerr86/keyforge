@@ -10,6 +10,7 @@ import type {
   NewVaultEntry,
   ValidationResult,
   VaultCategory,
+  DaemonScanEnvView,
 } from '../types';
 
 /** Shape an invoke() rejection takes for a daemon command (Result<_, ErrPayload>). */
@@ -33,6 +34,22 @@ export async function relockVault(): Promise<void> {
 /** Whether a vault file already exists — drives the first-run UI in UnlockScreen. */
 export async function vaultExists(): Promise<boolean> {
   return invoke('vault_exists');
+}
+
+export async function isMasterPasswordSet(): Promise<boolean> {
+  return invoke('is_master_password_set');
+}
+
+export async function changeMasterPassword(newPassword: string): Promise<void> {
+  return invoke('vault_change_master_password', { newPassword });
+}
+
+export async function disableMasterPassword(): Promise<void> {
+  return invoke('vault_disable_master_password');
+}
+
+export async function vaultReset(): Promise<void> {
+  return invoke('vault_reset');
 }
 
 export async function vaultList(category?: VaultCategory): Promise<DaemonEntryView[]> {
@@ -76,4 +93,8 @@ export async function vaultValidate(id: string): Promise<ValidationResult> {
 
 export async function vaultClassify(name: string, value: string): Promise<ClassificationResult> {
   return invoke('vault_classify', { name, value });
+}
+
+export async function vaultScanEnv(dir: string): Promise<{ scannedFiles: string[], classified: DaemonScanEnvView[] }> {
+  return invoke('vault_scan_env', { dir });
 }

@@ -128,6 +128,8 @@ async function cloneFlow(
   if (!json) {
     ui.blank();
     ui.step(`Cloning ${repoName}`);
+  } else {
+    console.error('[PROGRESS] Cloning the repository...');
   }
   const spinner = json ? null : ui.spinner(`Cloning into ${dest}`);
   try {
@@ -136,9 +138,15 @@ async function cloneFlow(
       destination: dest,
       onProgress: (pct) => {
         if (spinner) spinner.text = `Cloning into ${dest}  ${pct}%`;
+        if (json) {
+          console.error(`[PROGRESS] Cloning the repository: ${pct}%`);
+        }
       },
     });
     spinner?.succeed(`Cloned into ${dest}`);
+    if (json) {
+      console.error('[PROGRESS] Cloning the repository: 100%');
+    }
   } catch (err) {
     spinner?.fail('Clone failed');
     const { code, message } = envelopeFromError(err, 'CLONE_ERROR');

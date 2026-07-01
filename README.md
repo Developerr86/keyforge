@@ -22,9 +22,12 @@ The CLI is still the single source of truth; the GUI is a visual face over the e
 
 - 🖥️ **Tauri desktop app** (`gui/`) — ~10–20MB, native OS webview, not a 150MB Electron bundle.
 - 🔓 **Unlock once per launch** — a new `kf daemon` holds the *derived* key (never the password) in memory and serves vault operations over a **local-only** socket (Unix domain socket / Windows named pipe), so you type your master password once.
-- 🧙 **Clone Wizard** — paste a URL (or accept the clipboard banner), pick a folder, and watch detect → install → fill-`.env` happen, with matched keys auto-injected and a per-field form (with "save to vault") for the rest.
-- 🗂️ **Visual vault** — browse by category, reveal masked values on demand, validate keys, set defaults, add/edit/delete.
-- 📋 **Clipboard detection** — copy a GitHub/GitLab/Bitbucket URL and the dashboard offers to clone it.
+- 🧙 **Redesigned Clone Wizard** — copy from clipboard, pick a folder, and view repository metadata (description, stars, language via the GitHub CLI `gh`) alongside required env vars pre-scanned and checked against your vault.
+- 🤖 **Agent-like Setup Progress** — watch active agent tasks (cloning, package installs, key injection) in real-time with an active progress bar, key-filling micro-animations, and a toggleable developer log console.
+- 🗂️ **Visual vault** — browse by category, reveal masked values on demand, validate keys, set defaults, add/edit/delete, and bulk-import variables from local `.env` files using a **"Fetch from directory"** review modal.
+- 📋 **Clipboard detection** — copy a GitHub/GitLab/Bitbucket URL and the dashboard or wizard offers to instantly use it.
+- 🔐 **Optional Master Password** — disable the master password in Settings to unlock GUI and CLI automatically using machine-derived keys only.
+- 🗑️ **Lockscreen Reset** — click "Forgot password" to completely wipe and reset the vault to start fresh.
 - 🛠️ Two additive CLI commands power the GUI and scripting: **`kf write-env`** (writes `.env` from a name→value payload on stdin) and **`kf <clone|run> --no-vault-match`** (returns the required env var names instead of resolving them).
 
 ---

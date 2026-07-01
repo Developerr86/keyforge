@@ -141,6 +141,7 @@ export async function runSetup(options: SetupOptions, hooks: SetupHooks = {}): P
   const pythonStrategy = options.pythonStrategy ?? DEFAULT_PYTHON_STRATEGY;
 
   // 1. Detect (read-only) — reuse caller's detection when provided.
+  if (options.json) console.error('[PROGRESS] Detecting tech stack...');
   const stacks = options.stacks ?? detectStacks(options.projectDir);
 
   // 2. Apply the chosen Python strategy to pip stacks.
@@ -166,10 +167,12 @@ export async function runSetup(options: SetupOptions, hooks: SetupHooks = {}): P
   // 3. Install.
   let installResults: InstallOutcome[] = [];
   if (!options.noInstall && autoStacks.length > 0) {
+    if (options.json) console.error('[PROGRESS] Setting up packages (installing dependencies)...');
     hooks.onInstallStart?.(autoStacks);
     installResults = await runInstalls(autoStacks, options.projectDir, {
       onCommand: hooks.onInstallCommand,
       onAudit: hooks.onInstallAudit,
+      silent: options.json,
     });
     hooks.onInstallOutcomes?.(installResults);
   }
@@ -180,6 +183,7 @@ export async function runSetup(options: SetupOptions, hooks: SetupHooks = {}): P
   let envResult: EnvSetupResult | null = null;
   let unresolvedEnvVars: string[] = [];
   if (!options.noEnv) {
+    if (options.json) console.error('[PROGRESS] Plugging in keys...');
     const example = readEnvExampleNames(options.projectDir);
     if (example.file && example.names.length > 0) {
       if (options.noVaultMatch) {

@@ -14,6 +14,8 @@ export interface InstallHooks {
   onStackEnd?: (outcome: InstallOutcome) => void;
   /** Called when an npm audit reports vulnerabilities (before fixing). */
   onAudit?: (stack: DetectedStack, vulnerabilities: number) => void;
+  /** Whether to suppress standard output (e.g. for --json mode). */
+  silent?: boolean;
 }
 
 /**
@@ -44,7 +46,7 @@ async function npmAuditAndFix(
   hooks.onAudit?.(stack, vulnerabilities);
   hooks.onCommand?.(stack, 'npm audit fix');
   try {
-    await execa('npm audit fix', { cwd, shell: true, stdio: 'inherit' });
+    await execa('npm audit fix', { cwd, shell: true, stdio: hooks.silent ? ['ignore', process.stderr, process.stderr] : 'inherit' });
   } catch {
     // `npm audit fix` can exit non-zero when some issues need --force; that's
     // fine — we deliberately don't auto-apply breaking fixes. Output is shown.
@@ -85,7 +87,7 @@ export async function runInstalls(
         await execa(command, {
           cwd,
           shell: true,
-          stdio: 'inherit',
+          stdio: hooks.silent ? ['ignore', process.stderr, process.stderr] : 'inherit',
         });
       } catch (err) {
         outcome = {

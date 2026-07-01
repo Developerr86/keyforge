@@ -32,6 +32,18 @@ export async function cloneRepo(args: {
   return invoke('clone_repo', args);
 }
 
+export async function cloneRepoStream(args: {
+  repoUrl: string;
+  dest: string;
+  install: boolean;
+}): Promise<CloneResult> {
+  return invoke('clone_repo_stream', args);
+}
+
+export async function runGhCmd(args: string[]): Promise<any> {
+  return invoke('run_gh_cmd', { args });
+}
+
 /** `kf run <path> --json --no-vault-match [--no-install]`. */
 export async function runSetup(args: { path: string; install: boolean }): Promise<RunResult> {
   return invoke('run_setup', args);
