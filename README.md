@@ -2,6 +2,10 @@
 
 > Clone any repo, get it running, and fill its `.env` — in seconds.
 
+<p align="center">
+  <img src="design/Keyforge-icon.png" alt="KeyForge Icon" width="128" />
+</p>
+
 KeyForge is a local, offline-first CLI for the **local dev onboarding problem**: you copy a repo URL, clone it, hunt through the README, guess the install command, find the `.env.example`, and chase down API keys across four browser tabs before the app will even start.
 
 KeyForge collapses that into one command:
@@ -17,10 +21,6 @@ It asks where to clone, clones the repo, detects the tech stack(s), installs the
 ---
 
 ## What's new in v4 — the desktop app
-
-<p align="center">
-  <img src="design/Keyforge-icon.png" alt="KeyForge Icon" width="128" />
-</p>
 
 <p align="center">
   <img src="design/homescreen.png" alt="KeyForge GUI Homescreen" width="700" />
@@ -39,17 +39,6 @@ The CLI is still the single source of truth; the GUI is a visual face over the e
 - 🛠️ Two additive CLI commands power the GUI and scripting: **`kf write-env`** (writes `.env` from a name→value payload on stdin) and **`kf <clone|run> --no-vault-match`** (returns the required env var names instead of resolving them).
 
 
----
-
-## What's new in v2 — the Vault
-
-Phase 1 could *detect* which keys a project needed. Phase 2 actually manages them:
-
-- 🔐 **Encrypted vault** — AES-256-GCM at `~/.config/keyforge/vault.enc`, unlocked by a master password (or a machine-derived key if you skip one).
-- 🧠 **Classification engine** — every value is sorted into `api-keys`, `urls`, `ids`, `config`, or `paths`, with provider detection and a confidence score.
-- ✍️ **`.env` auto-fill on clone** — matched values are injected silently; unknowns are prompted (and offered for saving). `.env` is written and added to `.gitignore` automatically.
-- 📥 **Import what you already have** — `kf fetch` reads an existing project's `.env` and pulls the values into your vault.
-- ✅ **Key validity checks** — ping OpenAI / Anthropic / GitHub to see if a stored key still works.
 
 ---
 
