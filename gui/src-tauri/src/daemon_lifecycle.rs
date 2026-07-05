@@ -11,6 +11,8 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
@@ -73,7 +75,10 @@ fn start_locked(arc: &Arc<Mutex<Option<DaemonRuntime>>>, password: &str) -> Resu
     args.push("--socket".into());
     args.push(socket_path.clone());
 
-    let mut child = Command::new(&inv.program)
+    let mut cmd = Command::new(&inv.program);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let mut child = cmd
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

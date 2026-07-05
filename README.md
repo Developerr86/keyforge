@@ -18,6 +18,14 @@ It asks where to clone, clones the repo, detects the tech stack(s), installs the
 
 ## What's new in v4 — the desktop app
 
+<p align="center">
+  <img src="design/Keyforge-icon.png" alt="KeyForge Icon" width="128" />
+</p>
+
+<p align="center">
+  <img src="design/homescreen.png" alt="KeyForge GUI Homescreen" width="700" />
+</p>
+
 The CLI is still the single source of truth; the GUI is a visual face over the exact same logic (it shells out to `kf --json` and a local vault daemon — no reimplemented crypto or detection).
 
 - 🖥️ **Tauri desktop app** (`gui/`) — ~10–20MB, native OS webview, not a 150MB Electron bundle.
@@ -30,17 +38,6 @@ The CLI is still the single source of truth; the GUI is a visual face over the e
 - 🗑️ **Lockscreen Reset** — click "Forgot password" to completely wipe and reset the vault to start fresh.
 - 🛠️ Two additive CLI commands power the GUI and scripting: **`kf write-env`** (writes `.env` from a name→value payload on stdin) and **`kf <clone|run> --no-vault-match`** (returns the required env var names instead of resolving them).
 
----
-
-## What's new in v3 — run, preview, and JSON
-
-Phase 2 could clone-and-fill. Phase 3 meets you wherever your code already is:
-
-- ▶️ **`kf run [path]`** — run the full detect → install → fill-`.env` pipeline on a project you already have locally. If a `.env` exists, it **merges** — adding only the missing vars, never overwriting your real values.
-- 🔎 **`--dry-run`** — on `kf clone` and `kf run`: see exactly what KeyForge *would* do (stacks, install commands, which env vars come from the vault vs. a prompt, where it'd open) without writing a single file.
-- 🤖 **`--json`** — machine-readable output on `clone`, `run`, `vault`, `keys`, and `fetch`. No colours, no prompts, just one JSON object to stdout and a clean exit code. (Vault **values are never** included.)
-- ⚠️ **Machine-local path safety** — path vars flagged machine-local now ask before being injected into a fresh `.env` (and are flagged for callers in `--json`).
-- 🐍 **Smarter Python detection** — `kf` now tells "installed but not on PATH" apart from "not installed", probing common install locations and spotting the Microsoft Store stub.
 
 ---
 

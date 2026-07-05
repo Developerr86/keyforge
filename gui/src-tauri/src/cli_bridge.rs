@@ -20,6 +20,8 @@ struct CliLogPayload {
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use serde_json::Value;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 /// How to invoke the KeyForge CLI: the program plus any leading args (e.g. the
 /// path to `dist/cli/index.js` when we run it through `node`).
@@ -85,6 +87,8 @@ pub fn run_kf(args: &[String], stdin_payload: Option<&str>) -> Result<Value, Str
     full.extend_from_slice(args);
 
     let mut cmd = Command::new(&inv.program);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
     cmd.args(&full)
         .stdin(if stdin_payload.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -251,7 +255,10 @@ pub fn cli_version() -> Result<Value, String> {
     let inv = resolve_cli();
     let mut full = inv.base_args.clone();
     full.push("--version".into());
-    let output = Command::new(&inv.program)
+    let mut cmd = Command::new(&inv.program);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let output = cmd
         .args(&full)
         .output()
         .map_err(|e| format!("failed to launch the KeyForge CLI ({}): {e}", inv.program))?;
@@ -269,6 +276,8 @@ pub async fn vault_reset() -> Result<Value, String> {
 pub async fn run_gh_cmd(args: Vec<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut cmd = Command::new("gh");
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
         cmd.args(&args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -322,6 +331,8 @@ pub async fn clone_repo_stream(
         }
 
         let mut cmd = Command::new(&inv.program);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
         cmd.args(&full)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

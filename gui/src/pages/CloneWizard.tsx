@@ -9,7 +9,7 @@ import { useSettings } from '../state/settings';
 import { fetchRepoMetadata, fetchEnvExample, parseGithubUrl, type GhRepoMetadata } from '../api/gh';
 import type { DaemonMatchView, GuiOpenTarget, WriteEnvResult } from '../types';
 import { CustomSelect } from '../components/CustomSelect';
-import { Clipboard, Check, Terminal, Play, HelpCircle, Key, ArrowRight } from 'lucide-react';
+import { Clipboard, Check, Terminal, Play, Key } from 'lucide-react';
 
 type Step = 'url' | 'preview' | 'cloning' | 'resolve' | 'writing' | 'done' | 'error';
 
@@ -476,7 +476,7 @@ export function CloneWizard({
             <pre ref={consoleEndRef} className="logs-console">
               {logs.length === 0
                 ? 'Initializing setup...\n'
-                : logs.map((l, i) => `[${l.stream.toUpperCase()}] ${l.text}\n`)}
+                : logs.map((l) => `[${l.stream.toUpperCase()}] ${l.text}\n`)}
             </pre>
           ) : (
             <>

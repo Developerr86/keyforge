@@ -1,0 +1,5 @@
+{
+  "main": "dist/kf.cjs",
+  "output": "dist/kf.exe",
+  "disableExperimentalSEAWarning": true
+}

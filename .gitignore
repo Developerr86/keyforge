@@ -28,4 +28,8 @@ Thumbs.db
 context.md
 KEYFORGE_PHASE2.md
 KEYFORGE_PHASE3.md
-design/
+
+# GUI binary and design exceptions
+gui/src-tauri/kf.exe
+!design/Keyforge-icon.png
+!design/homescreen.png
